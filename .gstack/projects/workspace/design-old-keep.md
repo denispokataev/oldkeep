@@ -6,6 +6,8 @@ Repo: workspace
 Status: DRAFT
 Mode: Builder
 
+**Engineering Review Completed:** 2026-03-22
+
 ---
 
 ## Problem Statement
@@ -19,9 +21,9 @@ Google Keep's latest update broke reminders — a core feature users relied on. 
 ## Constraints
 
 From the user (verbatim priorities):
-1. **P1 (must-have):** Create/edit/delete notes, time-based reminders (notification must have latest text snippet), import from Keep, light/dark themes
-2. **P2 (next):** Backup/restore from Google Drive (JSON), reordering, sticky notes grid view
-3. **P3 (deferred):** Location-based reminders
+1. **P1 (must-have):** Create/edit/delete notes, time-based reminders (**including recurring daily/weekly/monthly**), notification must have latest text snippet, import from Keep, light/dark themes
+2. **P2 (next):** Backup/restore from Google Drive (JSON), reordering, sticky notes grid view, Markdown-style lists
+3. **P3 (deferred):** Location-based reminders, background periodic sync
 
 **Design philosophy:**
 - "Simple, straightforward app that does exactly what's needed. Nothing more, nothing less."
@@ -34,6 +36,7 @@ From the user (verbatim priorities):
 2. The switching barrier is import + backup, not feature parity
 3. Location reminders are high-complexity, low-usage — defer to P3
 4. Cloud sync to Drive (JSON) is simpler than building a custom backend
+5. **Android 13+ only** — no need to support versions below API 33
 
 ## Approaches Considered
 
@@ -46,7 +49,7 @@ From the user (verbatim priorities):
 - **Reuses:** Android AlarmManager, NotificationManager, Material Design 3
 
 ### Approach B: "Priority 1 + 2" (Migration-Ready) — RECOMMENDED
-- **Summary:** Notes + time reminders + Keep import + themes + Drive JSON backup/restore + reordering + sticky grid
+- **Summary:** Notes + time reminders (including recurring) + Keep import + themes + Drive JSON backup/restore + reordering + sticky grid + Markdown lists
 - **Effort:** L (human: ~1 week / CC+gstack: ~2 hours)
 - **Risk:** Medium (Drive API integration, conflict resolution)
 - **Pros:** Users can actually switch (import + backup), complete P1+P2 experience, defers only location
@@ -58,20 +61,20 @@ From the user (verbatim priorities):
 - **Effort:** XL (human: ~2-3 weeks / CC+gstack: ~4 hours)
 - **Risk:** High (location permissions, battery optimization, geofencing edge cases)
 - **Pros:** Nothing deferred, full "old Keep" experience
-- **Cons:** Location services are finicky (battery, permissions, false triggers)
+- **Cons:** Location reminders are finicky (battery, permissions, false triggers)
 
 ## Recommended Approach
 
-**Approach B** — Priority 1 + 2. This is the smallest complete "switchable" product. Users can import from Keep, have their notes backed up to Drive, and rely on time reminders working. Location reminders are deferred because they introduce high complexity (background services, battery optimization exemptions, geofencing edge cases) for a feature most users don't need daily.
+**Approach B** — Priority 1 + 2. This is the smallest complete "switchable" product. Users can import from Keep, have their notes backed up to Drive, and rely on time reminders working. Location reminders are deferred because they introduce high complexity (background services, battery optimization exemptions, geofencing edge cases) for a feature that most users don't need daily.
 
 **Why B over A:** A leaves users unable to migrate their existing Keep data. The import + backup is what unblocks switching.
 **Why B over C:** Location reminders add weeks of complexity for a feature that's nice-to-have, not core to "reminders work."
 
 ## Open Questions
 
-1. **Conflict resolution:** If the same note is edited on two devices, which wins? (Recommend: last-write-wins with timestamp)
-2. **Sync trigger:** On app open only, or background sync every X minutes? (Recommend: on app open + optional periodic)
-3. **Keep import format:** Google Takeout JSON? HTML export? (Need to verify what format users can export)
+1. ~~Conflict resolution:~~ Resolved — last-write-wins with `updated_at` timestamp
+2. ~~Sync trigger:~~ Resolved — on app open only (periodic deferred to P3)
+3. ~~Keep import format:~~ Resolved — parse both JSON and HTML Takeout formats
 
 ---
 
@@ -83,33 +86,38 @@ From the user (verbatim priorities):
 {
   "id": "uuid-string",
   "title": "string (optional, max 200 chars)",
-  "content": "string (required, truncated to 1000 chars in grid view)",
+  "content": "string (required, max 20000 chars)",
   "created_at": "ISO8601 timestamp",
   "updated_at": "ISO8601 timestamp",
   "reminder_time": "ISO8601 timestamp (optional, null if no reminder)",
   "reminder_recurring": "null | 'daily' | 'weekly' | 'monthly' (optional)",
   "color": "string (optional, for future color-coding)",
-  "archived": "boolean",
-  "deleted": "boolean"
+  "archived": "boolean"
 }
 ```
 
 ### Reminder Behavior
 
 - **One-time reminders:** Fire once at `reminder_time`, then clear
-- **Recurring reminders:** Fire at `reminder_time`, then reschedule based on `reminder_recurring`
-- **Snooze:** Not implemented in P1/P2 (user can dismiss or delete)
-- **Notification content:** Must include the note's current `title` and first 1000 chars of `content`
+- **Recurring reminders:** Fire at `reminder_time`, then reschedule based on `reminder_recurring` (**P1 - must have**)
+- **Snooze:** Not implemented (skipped)
+- **Notification content:** Title (first 50 chars) + content preview (first 100 chars with ellipsis)
 
 ### Android Version Compatibility
 
+**Target: Android 13+ (API 33-35) only** — no legacy fallbacks needed
+
 | Android Version | AlarmManager | Permission Required |
 |-----------------|--------------|---------------------|
-| 10 and below | Exact alarms | None |
-| 11-12 | Exact alarms | SCHEDULE_EXACT_ALARM |
-| 13+ | Exact alarms | SCHEDULE_EXACT_ALARM + runtime check |
+| 13+ | Exact alarms | SCHEDULE_EXACT_ALARM (runtime) + POST_NOTIFICATIONS |
 
 **Fallback:** If exact alarm permission denied, use WorkManager with `setMinimumDelay` (approximate timing).
+
+### Permission Flow
+
+1. **POST_NOTIFICATIONS:** Requested lazily when user first creates a reminder
+2. **SCHEDULE_EXACT_ALARM:** Requested at same time
+3. **If denied:** Show persistent UI state with settings deep-link
 
 ### Notification Channels
 
@@ -121,10 +129,17 @@ Required for Android 8+:
 
 ### Sync Flow (Backup → Restore)
 
-1. **Backup (on note change):**
-   - User creates/edits note → Write to local Room DB → Serialize to Drive JSON
-2. **Restore (on app install):**
+1. **Backup (on app open):**
+   - User opens app → Write pending changes to Drive JSON
+2. **Restore (on manual trigger):**
    - User authenticates Drive → Fetch `old-keep-backup.json` → Deserialize to Room DB
+3. **Conflict resolution:** Last-write-wins based on `updated_at` timestamp
+4. **Error handling:** Persistent UI state showing last sync status with manual retry
+
+### Theme System
+
+- **Dynamic color (Material You)** on Android 12+ with user toggle
+- **Manual override:** User can choose System default (dynamic) vs Manual light/dark
 
 ### Critical Files
 
@@ -132,36 +147,53 @@ Required for Android 8+:
 |------|---------|
 | `Note.kt` | Core data model |
 | `NoteDao.kt` | Room database access |
-| `ReminderScheduler.kt` | AlarmManager wrapper |
-| `DriveSyncManager.kt` | Drive API integration |
+| `ReminderScheduler.kt` | AlarmManager wrapper with error boundaries |
+| `DriveSyncManager.kt` | Drive API integration with conflict resolution |
 | `ReminderReceiver.kt` | Broadcast receiver for alarm triggers |
-| `themes.xml` | Material Design 3 themes |
+| `NoteImportParser.kt` | Parse Keep JSON/HTML Takeout formats |
+| `themes.xml` | Material Design 3 themes with dynamic color toggle |
+
+### Architecture Decisions
+
+| Decision | Choice | Rationale |
+|----------|--------|-----------|
+| Async | Kotlin Coroutines + Flow | Modern standard, less boilerplate |
+| DI | Hilt | Compile-time safety, Android standard |
+| Packages | Feature-based | Easier navigation, minimal diff |
+| UUID | `UUID.randomUUID()` | Standard, sufficient for local IDs |
+| Text | Plain text only | Matches "zero fluff" philosophy |
+| Lists | Paging 3 + Flow | Efficient memory, smooth scrolling |
+| Images | None | Text only — adds massive complexity |
 
 ## Success Criteria
 
-- [ ] User can create a note with a time-based reminder
-- [ ] Notification fires at the correct time with the note's current text
-- [ ] User can import notes from Google Keep export
+- [ ] User can create a note with a time-based reminder (one-time or recurring)
+- [ ] Notification fires at the correct time with the note's current text (title 50 chars + content 100 chars preview)
+- [ ] User can import notes from Google Keep export (JSON + HTML formats)
 - [ ] Notes backup to Drive and restore on reinstall
-- [ ] Light/dark theme follows system setting
+- [ ] Light/dark theme follows system setting with dynamic color toggle
 - [ ] Notes can be manually reordered
-- [ ] Main view shows notes as sticky grid with truncated text (1000 chars)
+- [ ] Main view shows notes as sticky grid with truncated text (1000 chars preview)
+- [ ] Sync status visible in UI with manual retry on failure
+- [ ] Permission denial shows settings deep-link
+- [ ] Error boundary catches alarm/sync failures and shows user-visible state
 
 ## Dependencies
 
 - Google Drive API setup (OAuth, API credentials)
 - Android AlarmManager for time-based reminders
-- WorkManager for background sync
+- WorkManager for background operations
 - Keep export format documentation
 
 ## Risks & Mitigations
 
 | Risk | Impact | Mitigation |
 |------|--------|------------|
-| Android 12+ exact alarm restrictions | Reminders may not fire exactly on time | Request SCHEDULE_EXACT_ALARM permission; fall back to WorkManager approximate timing if denied |
+| Android exact alarm restrictions | Reminders may not fire exactly on time | Request SCHEDULE_EXACT_ALARM permission; fall back to WorkManager approximate timing if denied |
 | Drive API quota limits | Sync may fail for heavy users | Implement exponential backoff; cache locally and retry |
 | Keep import format changes | Import may break | Parse both HTML and JSON Takeout formats; log unknown formats for manual review |
 | Battery optimization kills background service | Reminders may not fire | Request battery optimization exemption during onboarding (one-time) |
+| Notification permission denied | Reminders silently fail | Persistent UI state with settings deep-link |
 
 ## The Assignment
 
@@ -175,3 +207,48 @@ Then: create a new Android project with Material Design 3, set up the Drive API,
 - **You prioritize reliability over features:** "Reminders must work" is the thesis, not "AI-powered notes"
 - **You're building for yourself first:** "Aimed at experienced users only" — you're the target user
 - **You defer complexity strategically:** Location reminders are P3, not P1 — you know what matters
+- **You value completeness:** Recurring reminders elevated to P1 — they're core to the use case
+
+---
+
+## Engineering Review Decisions (2026-03-22)
+
+### Scope Decisions
+- **Android 13+ only** — no legacy support needed
+- **Sync trigger:** On app open only (P3: background periodic)
+- **Delete:** Hard delete with confirmation dialog
+- **Conflict resolution:** Last-write-wins with timestamp
+- **Text:** Plain text only, no images
+- **Markdown lists:** Deferred to P2 (bullet points, numbered lists)
+- **Recurring reminders:** **P1 — must have** (daily/weekly/monthly)
+- **Snooze:** Skipped
+
+### Architecture
+- **Async:** Kotlin Coroutines + Flow
+- **DI:** Hilt
+- **Packages:** Feature-based
+- **UUID:** `UUID.randomUUID()`
+- **Lists:** Paging 3 + Flow caching
+- **Theme:** Dynamic color with manual toggle
+
+### Testing
+- Full unit test coverage for: NoteDao, ReminderScheduler, DriveSyncManager, NoteImportParser, ReminderReceiver
+- 33 code paths identified — all need tests
+- 3 critical gaps flagged: alarm failure, sync failure UI, permission denial flow
+
+### Performance
+- Paging 3 for grid view
+- Flow caching for efficiency
+- No image support
+
+### NOT in Scope
+- Location-based reminders (P3)
+- Background periodic sync (P3)
+- Full rich text (indefinite)
+- Snooze functionality (skipped)
+
+### TODOs Created
+1. Location-based reminders (P3)
+2. Background periodic sync (P3)
+3. Markdown-style lists (P2)
+4. Recurring reminders — **moved to P1**

@@ -9,7 +9,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.oldkeep.ui.screens.NoteEditorScreen
 import com.oldkeep.ui.screens.NoteListScreen
 import com.oldkeep.ui.screens.NoteUiModel
@@ -64,9 +63,6 @@ class MainActivity : ComponentActivity() {
                                     currentNoteId = noteId
                                     currentScreen = Screen.EDIT
                                     viewModel.loadNote(noteId)
-                                },
-                                onRefresh = {
-                                    viewModel.updateSyncStatus("Refreshing...")
                                 }
                             )
                         }

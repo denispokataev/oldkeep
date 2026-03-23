@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -40,14 +41,15 @@ fun NoteEditorScreen(
     var content by remember { mutableStateOf(initialContent) }
     var reminderTime by remember { mutableStateOf<Long?>(initialReminderTime) }
     var reminderRecurring by remember { mutableStateOf<String?>(initialReminderRecurring) }
-    var showRecurringDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var lastSaved by remember { mutableStateOf<String>("") }
 
-    // Auto-save simulation (in real app, this would debounce and save to DB)
+    // Auto-save with 5-second debounce
     LaunchedEffect(title, content) {
-        // Debounced save would go here
+        // Wait 5 seconds after last change before saving
+        delay(5000L)
         onSave(title, content, reminderTime, reminderRecurring)
+        lastSaved = "Just now"
     }
 
     Scaffold(

@@ -31,7 +31,18 @@ interface NoteDao {
     @Query("SELECT * FROM notes WHERE id = :id")
     fun getByIdFlow(id: String): Flow<Note?>
 
-    @Query("SELECT * FROM notes WHERE title LIKE :query OR content LIKE :query ORDER BY updatedAt DESC")
+    /**
+     * Full-text search using Room FTS.
+     * Searches title and content using FTS4 match.
+     */
+    @Query("""
+        SELECT * FROM notes
+        WHERE id IN (
+            SELECT rowid FROM notes_fts
+            WHERE notes_fts MATCH :query
+        )
+        ORDER BY updatedAt DESC
+    """)
     fun searchByQuery(query: String): Flow<List<Note>>
 
     @Query("SELECT COUNT(*) FROM notes")

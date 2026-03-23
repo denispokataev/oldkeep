@@ -32,183 +32,201 @@ import java.io.InputStreamReader
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
-    enum class Screen {
-        LIST,
-        EDIT
-    }
+ enum class Screen {
+LIST,
+EDIT
+ }
 
-    private var currentScreen: Screen = Screen.LIST
-    private var currentNoteId: String? = null
+ private var currentScreen: Screen = Screen.LIST
+ private var currentNoteId: String? = null
 
-    // Search state
-    private var isSearching: Boolean = false
-    private var searchQuery: String = ""
+ // Search state
+ private var isSearching: Boolean = false
+ private var searchQuery: String = ""
 
-    // Import launcher
-    private lateinit var importLauncher: ActivityResultLauncher<Intent>
-    private var pendingViewModel: NoteViewModel? = null
+ // Import launcher
+ private lateinit var importLauncher: ActivityResultLauncher<Intent>
+ private var pendingViewModel: NoteViewModel? = null
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+ override fun onCreate(savedInstanceState: Bundle?) {
+ super.onCreate(savedInstanceState)
 
-        // File picker launcher for import
-        importLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            if (result.resultCode == Activity.RESULT_OK) {
-                result.data?.data?.let { uri ->
-                    // Import will be handled when ViewModel is available
-                    pendingViewModel?.let { vm ->
-                        performImport(uri, vm)
-                    }
-                }
-            }
-        }
+ // File picker launcher for import
+ importLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+ if (result.resultCode == Activity.RESULT_OK) {
+ result.data?.data?.let { uri ->
+ // Import will be handled when ViewModel is available
+ pendingViewModel?.let { vm ->
+ performImport(uri, vm)
+ }
+ }
+ }
+ }
 
-        setContent {
-            val viewModel: NoteViewModel = hiltViewModel()
-            pendingViewModel = viewModel
+ setContent {
+ val viewModel: NoteViewModel = hiltViewModel()
+ pendingViewModel = viewModel
 
-            OldKeepTheme {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
-                ) {
-                    when (currentScreen) {
-                        Screen.LIST -> {
-                            val notesState = viewModel.allNotes.collectAsStateWithLifecycle(initialValue = emptyList())
-                            val allNotes = notesState.value
+ // Observe last deleted note for undo snackbar
+ val lastDeletedNote = viewModel.lastDeletedNote.collectAsStateWithLifecycle()
 
-                            // Filter notes based on search query
-                            val filteredNotes = if (searchQuery.isEmpty()) {
-                                allNotes
-                            } else {
-                                val lowerQuery = searchQuery.lowercase()
-                                allNotes.filter { note ->
-                                    note.title.lowercase().contains(lowerQuery) ||
-                                    note.content.lowercase().contains(lowerQuery)
-                                }
-                            }
+ OldKeepTheme {
+ Surface(
+ modifier = Modifier.fillMaxSize(),
+ color = MaterialTheme.colorScheme.background
+ ) {
+ when (currentScreen) {
+ Screen.LIST -> {
+ val notesState = viewModel.allNotes.collectAsStateWithLifecycle(initialValue = emptyList())
+ val allNotes = notesState.value
 
-                            NoteListScreen(
-                                notes = filteredNotes.map { note ->
-                                    NoteUiModel(
-                                        id = note.id,
-                                        title = note.title,
-                                        content = note.content,
-                                        hasReminder = note.reminderTime != null,
-                                        formattedReminderTime = note.reminderTime?.let { ts ->
-                                            formatTimestamp(ts)
-                                        } ?: ""
-                                    )
-                                },
-                                isSearching = isSearching,
-                                searchQuery = searchQuery,
-                                searchResultCount = if (isSearching) filteredNotes.size else null,
-                                syncStatus = "Last synced: ${getCurrentTime()}",
-                                onAddNote = {
-                                    currentNoteId = null
-                                    currentScreen = Screen.EDIT
-                                    viewModel.createNote()
-                                },
-                                onNoteClick = { noteId ->
-                                    currentNoteId = noteId
-                                    currentScreen = Screen.EDIT
-                                    viewModel.loadNote(noteId)
-                                },
-                                onSearchToggle = {
-                                    isSearching = !isSearching
-                                    if (!isSearching) {
-                                        searchQuery = ""
-                                    }
-                                },
-                                onSearchQueryChange = { query ->
-                                    searchQuery = query
-                                },
-                                onImportNotes = {
-                                    openFilePicker()
-                                }
-                            )
-                        }
-                        Screen.EDIT -> {
-                            val currentNoteState = viewModel.currentNote.collectAsStateWithLifecycle()
-                            val currentNote = currentNoteState.value
-                            NoteEditorScreen(
-                                noteId = currentNoteId,
-                                initialTitle = currentNote?.title ?: "",
-                                initialContent = currentNote?.content ?: "",
-                                initialReminderTime = currentNote?.reminderTime,
-                                initialReminderRecurring = currentNote?.reminderRecurring,
-                                onSave = { title, content, reminderTime, recurring ->
-                                    viewModel.saveNote(title, content, reminderTime, recurring)
-                                },
-                                onDelete = {
-                                    currentNoteId?.let { id ->
-                                        viewModel.deleteNote(id)
-                                    }
-                                    currentScreen = Screen.LIST
-                                },
-                                onBack = {
-                                    currentScreen = Screen.LIST
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
+ // Filter notes based on search query
+ val filteredNotes = if (searchQuery.isEmpty()) {
+ allNotes
+ } else {
+ val lowerQuery = searchQuery.lowercase()
+ allNotes.filter { note ->
+ note.title.lowercase().contains(lowerQuery) ||
+ note.content.lowercase().contains(lowerQuery)
+ }
+ }
 
-    private fun openFilePicker() {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "*/*"
-            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/html", "text/plain"))
-        }
-        importLauncher.launch(intent)
-    }
+ NoteListScreen(
+ notes = filteredNotes.map { note ->
+ NoteUiModel(
+ id = note.id,
+ title = note.title,
+ content = note.content,
+ hasReminder = note.reminderTime != null,
+ formattedReminderTime = note.reminderTime?.let { ts ->
+ formatTimestamp(ts)
+ } ?: ""
+ )
+ },
+ isSearching = isSearching,
+ searchQuery = searchQuery,
+ searchResultCount = if (isSearching) filteredNotes.size else null,
+ syncStatus = "Last synced: ${getCurrentTime()}",
+ onRefresh = {
+ // Pull-to-refresh sync - currently just updates sync status
+ // In production, this would trigger a sync operation
+ },
+ onAddNote = {
+ currentNoteId = null
+ currentScreen = Screen.EDIT
+ viewModel.createNote()
+ },
+ onNoteClick = { noteId ->
+ currentNoteId = noteId
+ currentScreen = Screen.EDIT
+ viewModel.loadNote(noteId)
+ },
+ onSearchToggle = {
+ isSearching = !isSearching
+ if (!isSearching) {
+ searchQuery = ""
+ }
+ },
+ onSearchQueryChange = { query ->
+ searchQuery = query
+ },
+ onImportNotes = {
+ openFilePicker()
+ },
+ lastDeletedNote = lastDeletedNote.value,
+ onUndoDelete = {
+ viewModel.undoDelete()
+ },
+ onClearDeleteBackup = {
+ viewModel.clearDeleteBackup()
+ }
+ )
+ }
+ Screen.EDIT -> {
+ val currentNoteState = viewModel.currentNote.collectAsStateWithLifecycle()
+ val currentNote = currentNoteState.value
+ NoteEditorScreen(
+ noteId = currentNoteId,
+ initialTitle = currentNote?.title ?: "",
+ initialContent = currentNote?.content ?: "",
+ initialReminderTime = currentNote?.reminderTime,
+ initialReminderRecurring = currentNote?.reminderRecurring,
+ hasAlarmPermission = true, // TODO: wire up to actual permission status
+ onOpenPermissionSettings = {
+ // TODO: open alarm permission settings
+ },
+ onSave = { title, content, reminderTime, recurring ->
+ viewModel.saveNote(title, content, reminderTime, recurring)
+ },
+ onDelete = {
+ currentNoteId?.let { id ->
+ viewModel.deleteNote(id)
+ }
+ currentScreen = Screen.LIST
+ },
+ onBack = {
+ currentScreen = Screen.LIST
+ }
+ )
+ }
+ }
+ }
+ }
+ }
+ }
 
-    private fun performImport(uri: Uri, viewModel: NoteViewModel) {
-        CoroutineScope(Dispatchers.Main).launch {
-            try {
-                contentResolver.openInputStream(uri)?.use { inputStream ->
-                    val parser = NoteImportParser()
-                    val notes = parser.parse(inputStream)
+ private fun openFilePicker() {
+ val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+ addCategory(Intent.CATEGORY_OPENABLE)
+ type = "*/*"
+ putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/html", "text/plain"))
+ }
+ importLauncher.launch(intent)
+ }
 
-                    if (notes.isEmpty()) {
-                        Toast.makeText(
-                            this@MainActivity,
-                            "No valid notes found in import",
-                            Toast.LENGTH_LONG
-                        ).show()
-                        return@launch
-                    }
+ private fun performImport(uri: Uri, viewModel: NoteViewModel) {
+ CoroutineScope(Dispatchers.Main).launch {
+ try {
+ contentResolver.openInputStream(uri)?.use { inputStream ->
+ val parser = NoteImportParser()
+ val notes = parser.parse(inputStream)
 
-                    // Import each note
-                    val imported = viewModel.importNotes(notes)
+ if (notes.isEmpty()) {
+ Toast.makeText(
+ this@MainActivity,
+ "No valid notes found in import",
+ Toast.LENGTH_LONG
+ ).show()
+ return@launch
+ }
 
-                    Toast.makeText(
-                        this@MainActivity,
-                        "Imported $imported note${if (imported > 1) "s" else ""}",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            } catch (e: Exception) {
-                Toast.makeText(
-                    this@MainActivity,
-                    "Import failed: ${e.message}",
-                    Toast.LENGTH_LONG
-                ).show()
-            }
-        }
-    }
+ // Import each note
+ val imported = viewModel.importNotes(notes)
 
-    private fun formatTimestamp(timestamp: Long): String {
-        val date = java.util.Date(timestamp)
-        val format = java.text.SimpleDateFormat("MMM dd, HH:mm", java.util.Locale.getDefault())
-        return format.format(date)
-    }
+ Toast.makeText(
+ this@MainActivity,
+ "Imported $imported note${if (imported > 1) "s" else ""}",
+ Toast.LENGTH_LONG
+ ).show()
+ }
+ } catch (e: Exception) {
+ Toast.makeText(
+ this@MainActivity,
+ "Import failed: ${e.message}",
+ Toast.LENGTH_LONG
+ ).show()
+ }
+ }
+ }
 
-    private fun getCurrentTime(): String {
-        return java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
-            .format(java.util.Date())
-    }
+ private fun formatTimestamp(timestamp: Long): String {
+ val date = java.util.Date(timestamp)
+ val format = java.text.SimpleDateFormat("MMM dd, HH:mm", java.util.Locale.getDefault())
+ return format.format(date)
+ }
+
+ private fun getCurrentTime(): String {
+ return java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+ .format(java.util.Date())
+ }
 }

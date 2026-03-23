@@ -21,114 +21,168 @@ import javax.inject.Inject
  */
 @HiltViewModel
 class NoteViewModel @Inject constructor(
-    application: Application,
-    private val repository: NoteRepository,
-    private val reminderScheduler: ReminderScheduler
+ application: Application,
+ private val repository: NoteRepository,
+ private val reminderScheduler: ReminderScheduler
 ) : AndroidViewModel(application) {
 
-    // Current note being edited
-    private val _currentNote = MutableStateFlow<Note?>(null)
-    val currentNote: StateFlow<Note?> = _currentNote.asStateFlow()
+ // Current note being edited
+ private val _currentNote = MutableStateFlow<Note?>(null)
+ val currentNote: StateFlow<Note?> = _currentNote.asStateFlow()
 
-    // Sync status
-    private val _syncStatus = MutableStateFlow("")
-    val syncStatus: StateFlow<String> = _syncStatus.asStateFlow()
+ // Sync status
+ private val _syncStatus = MutableStateFlow("")
+ val syncStatus: StateFlow<String> = _syncStatus.asStateFlow()
 
-    // All notes (for list screen)
-    val allNotes: Flow<List<Note>> = repository.allNotes
+ // All notes (for list screen)
+ val allNotes: Flow<List<Note>> = repository.allNotes
 
-    /**
-     * Create a new note with optional reminder.
-     */
-    fun createNote(title: String = "", content: String = "") {
-        val note = Note(
-            id = UUID.randomUUID().toString(),
-            title = title,
-            content = content,
-            createdAt = System.currentTimeMillis(),
-            updatedAt = System.currentTimeMillis()
-        )
-        _currentNote.value = note
-    }
+ // Last deleted note ID (for undo snackbar)
+ private val _lastDeletedNote = MutableStateFlow<Note?>(null)
+ val lastDeletedNote: StateFlow<Note?> = _lastDeletedNote.asStateFlow()
 
-    /**
-     * Load a note by ID for editing.
-     */
-    fun loadNote(noteId: String) {
-        viewModelScope.launch {
-            _currentNote.value = repository.getNoteById(noteId)
-        }
-    }
+ // Alarm permission status
+ private val _hasAlarmPermission = MutableStateFlow(true)
+ val hasAlarmPermission: StateFlow<Boolean> = _hasAlarmPermission.asStateFlow()
 
-    /**
-     * Save note with auto-save debounce.
-     * Schedules reminder if needed.
-     */
-    fun saveNote(
-        title: String,
-        content: String,
-        reminderTime: Long? = null,
-        reminderRecurring: String? = null
-    ) {
-        viewModelScope.launch {
-            val current = _currentNote.value
-            val note = current?.copy(
-                title = title,
-                content = content,
-                reminderTime = reminderTime,
-                reminderRecurring = reminderRecurring,
-                updatedAt = System.currentTimeMillis()
-            ) ?: return@launch
+ init {
+ // Check permission on init
+ _hasAlarmPermission.value = reminderScheduler.hasPermission()
+ }
 
-            repository.insertNote(note)
-            _syncStatus.value = "Saved ${java.time.LocalDateTime.now()
-                .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))}"
+ /**
+ * Create a new note with optional reminder.
+ */
+ fun createNote(title: String = "", content: String = "") {
+ val note = Note(
+ id = UUID.randomUUID().toString(),
+ title = title,
+ content = content,
+ createdAt = System.currentTimeMillis(),
+ updatedAt = System.currentTimeMillis()
+ )
+ _currentNote.value = note
+ }
 
-            // Schedule reminder if needed
-            if (reminderTime != null) {
-                reminderScheduler.schedule(note.id, reminderTime)
-            }
-        }
-    }
+ /**
+ * Load a note by ID for editing.
+ */
+ fun loadNote(noteId: String) {
+ viewModelScope.launch {
+ _currentNote.value = repository.getNoteById(noteId)
+ }
+ }
 
-    /**
-     * Delete a note.
-     */
-    fun deleteNote(noteId: String) {
-        viewModelScope.launch {
-            val note = _currentNote.value ?: return@launch
-            reminderScheduler.cancel(noteId)
-            repository.deleteNote(note)
-            _currentNote.value = null
-        }
-    }
+ /**
+ * Save note with auto-save debounce.
+ * Schedules reminder if needed.
+ * Returns true if reminder was scheduled successfully (or not needed).
+ */
+ fun saveNote(
+ title: String,
+ content: String,
+ reminderTime: Long? = null,
+ reminderRecurring: String? = null
+ ): Boolean {
+ var saved = true
+ viewModelScope.launch {
+ val current = _currentNote.value
+ val note = current?.copy(
+ title = title,
+ content = content,
+ reminderTime = reminderTime,
+ reminderRecurring = reminderRecurring,
+ updatedAt = System.currentTimeMillis()
+ ) ?: return@launch
 
-    /**
-     * Search notes by query.
-     */
-    fun searchNotes(query: String): Flow<List<Note>> {
-        return repository.searchNotes("%$query%")
-    }
+ repository.insertNote(note)
+ _syncStatus.value = "Saved ${java.time.LocalDateTime.now()
+ .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))}"
 
-    /**
-     * Get sync status string.
-     */
-    fun updateSyncStatus(status: String) {
-        _syncStatus.value = status
-    }
+ // Schedule reminder if needed
+ if (reminderTime != null) {
+ val scheduled = reminderScheduler.schedule(note.id, reminderTime)
+ if (!scheduled) {
+ _hasAlarmPermission.value = false
+ }
+ }
+ }
+ return saved
+ }
 
-    /**
-     * Import notes from Keep export.
-     * Returns count of imported notes.
-     */
-    fun importNotes(notes: List<Note>): Int {
-        var imported = 0
-        notes.forEach { note ->
-            viewModelScope.launch {
-                repository.insertNote(note)
-            }
-            imported++
-        }
-        return imported
-    }
+ /**
+ * Delete a note and create backup for undo.
+ * Returns true if deletion was successful.
+ */
+ suspend fun deleteNote(noteId: String): Boolean {
+ return try {
+ val note = _currentNote.value ?: return false
+ reminderScheduler.cancel(noteId)
+ repository.deleteNote(note)
+ // Set last deleted for undo snackbar
+ _lastDeletedNote.value = note
+ _currentNote.value = null
+ true
+ } catch (e: Exception) {
+ false
+ }
+ }
+
+ /**
+ * Undo the last deletion (restore from backup).
+ */
+ fun undoDelete() {
+ val note = _lastDeletedNote.value ?: return
+ viewModelScope.launch {
+ try {
+ repository.insertNote(note)
+ _lastDeletedNote.value = null
+ } catch (e: Exception) {
+ // Silently ignore - undo is best-effort
+ }
+ }
+ }
+
+ /**
+ * Clear the deleted note backup (called after snackbar timeout).
+ */
+ fun clearDeleteBackup() {
+ _lastDeletedNote.value = null
+ }
+
+ /**
+ * Check alarm permission status.
+ */
+ fun checkAlarmPermission() {
+ _hasAlarmPermission.value = reminderScheduler.hasPermission()
+ }
+
+ /**
+ * Search notes by query.
+ */
+ fun searchNotes(query: String): Flow<List<Note>> {
+ return repository.searchNotes("%$query%")
+ }
+
+ /**
+ * Get sync status string.
+ */
+ fun updateSyncStatus(status: String) {
+ _syncStatus.value = status
+ }
+
+ /**
+ * Import notes from Keep export.
+ * Returns count of imported notes.
+ */
+ fun importNotes(notes: List<Note>): Int {
+ var imported = 0
+ notes.forEach { note ->
+ viewModelScope.launch {
+ repository.insertNote(note)
+ }
+ imported++
+ }
+ return imported
+ }
 }

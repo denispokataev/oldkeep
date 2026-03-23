@@ -20,78 +20,85 @@ import javax.inject.Inject
  */
 class ReminderScheduler @Inject constructor(@ApplicationContext private val context: Context) {
 
-    private val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+ private val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
-    /**
-     * Schedule a reminder at the given time.
-     * @param noteId The note ID to include in the alarm intent
-     * @param timeMillis The time to schedule the alarm (epoch millis)
-     * @return true if scheduled successfully, false if permission denied or failed
-     */
-    fun schedule(noteId: String, timeMillis: Long): Boolean {
-        return try {
-            val intent = Intent(context, ReminderReceiver::class.java).apply {
-                action = "com.oldkeep.REMINDER"
-                putExtra("note_id", noteId)
-            }
+ /**
+ * Schedule a reminder at the given time.
+ * @param noteId The note ID to include in the alarm intent
+ * @param timeMillis The time to schedule the alarm (epoch millis)
+ * @return true if scheduled successfully, false if permission denied or failed
+ */
+ fun schedule(noteId: String, timeMillis: Long): Boolean {
+ // Check permission first
+ if (!hasPermission()) {
+ return false
+ }
 
-            val pendingIntent = PendingIntent.getBroadcast(
-                context,
-                noteId.hashCode(),
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
+ return try {
+ val intent = Intent(context, ReminderReceiver::class.java).apply {
+ action = "com.oldkeep.REMINDER"
+ putExtra("note_id", noteId)
+ }
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                alarmManager.setExactAndAllowWhileIdle(
-                    AlarmManager.RTC_WAKEUP,
-                    timeMillis,
-                    pendingIntent
-                )
-            } else {
-                alarmManager.setExact(
-                    AlarmManager.RTC_WAKEUP,
-                    timeMillis,
-                    pendingIntent
-                )
-            }
-            true
-        } catch (e: SecurityException) {
-            // Permission denied - user needs to grant SCHEDULE_EXACT_ALARM
-            false
-        } catch (e: Exception) {
-            // AlarmManager unavailable or other failure
-            false
-        }
-    }
+ val pendingIntent = PendingIntent.getBroadcast(
+ context,
+ noteId.hashCode(),
+ intent,
+ PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+ )
 
-    /**
-     * Cancel a scheduled reminder.
-     * @param noteId The note ID whose alarm should be cancelled
-     */
-    fun cancel(noteId: String) {
-        try {
-            val intent = Intent(context, ReminderReceiver::class.java)
-            val pendingIntent = PendingIntent.getBroadcast(
-                context,
-                noteId.hashCode(),
-                intent,
-                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
-            )
-            pendingIntent?.let { alarmManager.cancel(it) }
-        } catch (e: Exception) {
-            // Silently ignore - cancel failure is not critical
-        }
-    }
+ if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+ alarmManager.setExactAndAllowWhileIdle(
+ AlarmManager.RTC_WAKEUP,
+ timeMillis,
+ pendingIntent
+ )
+ } else {
+ alarmManager.setExact(
+ AlarmManager.RTC_WAKEUP,
+ timeMillis,
+ pendingIntent
+ )
+ }
+ true
+ } catch (e: SecurityException) {
+ // Permission denied - user needs to grant SCHEDULE_EXACT_ALARM
+ false
+ } catch (e: Exception) {
+ // AlarmManager unavailable or other failure
+ false
+ }
+ }
 
-    /**
-     * Check if we have permission to schedule exact alarms.
-     */
-    fun hasPermission(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            alarmManager.canScheduleExactAlarms()
-        } else {
-            true
-        }
-    }
+ /**
+ * Cancel a scheduled reminder.
+ * @param noteId The note ID whose alarm should be cancelled
+ */
+ fun cancel(noteId: String) {
+ try {
+ val intent = Intent(context, ReminderReceiver::class.java)
+ val pendingIntent = PendingIntent.getBroadcast(
+ context,
+ noteId.hashCode(),
+ intent,
+ PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+ )
+ pendingIntent?.let { alarmManager.cancel(it) }
+ } catch (e: Exception) {
+ // Silently ignore - cancel failure is not critical
+ }
+ }
+
+ /**
+ * Check if we have permission to schedule exact alarms.
+ * Returns true if permission is granted or not required (older Android).
+ */
+ fun hasPermission(): Boolean {
+ return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+ // Android 12+ requires checking canScheduleExactAlarms
+ alarmManager.canScheduleExactAlarms()
+ } else {
+ true // Not required on older versions
+ }
+ }
 }

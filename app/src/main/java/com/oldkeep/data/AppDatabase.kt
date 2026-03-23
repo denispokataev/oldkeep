@@ -8,8 +8,13 @@ import androidx.room.RoomDatabase
 /**
  * App Room Database.
  * Single source of truth for local note data.
+ * Includes FTS4 for full-text search.
  */
-@Database(entities = [Note::class], version = 1, exportSchema = false)
+@Database(
+    entities = [Note::class, NoteFts::class],
+    version = 2,
+    exportSchema = false
+)
 abstract class AppDatabase : RoomDatabase() {
 
     abstract fun noteDao(): NoteDao

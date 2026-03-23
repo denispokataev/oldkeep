@@ -231,12 +231,15 @@ Then: create a new Android project with Material Design 3, set up the Drive API,
 - **Pull-to-refresh:** **P1** — standard mobile pattern
 - **Sync status:** **P1** — "Last synced" in footer (never top, avoids reflow)
 - **Empty state:** **P1** — illustration when no notes exist
-- **Auto-save:** **P1** — save on every change, no work lost
+- **Auto-save:** **P1** — debounced save 5s after last keystroke
 - **Search:** **P1** — full-text search via Room FTS
 - **Share intent:** Deferred to P2 (complexity: share → edit → save flow)
 - **Widget:** Deferred to P2
 - **Haptics:** Skipped (gimmick for productivity tool)
 - **Conflict UI:** Deferred to P2
+- **Note structure:** All fields optional (title, content, reminder); empty note is valid
+- **Reminder failure:** Toast + retry (no automatic fallback)
+- **Import strategy:** Import notes one-by-one, skip non-text; "Some notes failed" if partial; "Import failed" if none
 
 ### Architecture
 - **Async:** Kotlin Coroutines + Flow
@@ -245,6 +248,9 @@ Then: create a new Android project with Material Design 3, set up the Drive API,
 - **UUID:** `UUID.randomUUID()`
 - **Lists:** Paging 3 + Flow caching
 - **Theme:** Dynamic color with manual toggle
+- **OAuth storage:** EncryptedSharedPreferences
+- **Import validation:** Minimal (text-only, user-trusted)
+- **Debounce:** "+" button 500ms; auto-save 5s after last keystroke
 
 ### Testing
 - Full unit test coverage for: NoteDao, ReminderScheduler, DriveSyncManager, NoteImportParser, ReminderReceiver
@@ -274,3 +280,15 @@ Then: create a new Android project with Material Design 3, set up the Drive API,
 5. Share intent support (P2)
 6. Home screen widget (P2)
 7. Conflict resolution UI (P2)
+
+### Error Handling Summary
+| Method | Failure | Rescue | User Sees |
+|--------|---------|--------|-----------|
+| NoteDao.insert() | SQLiteException | Toast | "Save failed" |
+| ReminderScheduler.schedule() | Permission denied | Settings deep-link | Toast + button |
+| ReminderScheduler.schedule() | AlarmManager unavailable | Toast + retry | "Reminder failed" |
+| DriveSyncManager.backup() | Network/Quota/API | Toast + retry | "Sync failed — retry" |
+| DriveSyncManager.backup() | Auth expired | Re-auth flow | Re-authenticate prompt |
+| NoteImportParser.parse*() | Parse failure | Toast | "Import failed" or "Some notes failed" |
+
+### Critical Gaps: 0 (all rescued)

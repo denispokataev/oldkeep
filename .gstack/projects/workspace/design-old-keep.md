@@ -292,3 +292,73 @@ Then: create a new Android project with Material Design 3, set up the Drive API,
 | NoteImportParser.parse*() | Parse failure | Toast | "Import failed" or "Some notes failed" |
 
 ### Critical Gaps: 0 (all rescued)
+
+---
+
+## Design Review Decisions (2026-03-22)
+
+### Information Architecture
+- **Note List:** App bar → Notes grid → FAB (+)
+- **Note Editor:** Back → Title → Content → Reminder chip
+- **Empty State:** "No notes yet" → Illustration → Create button
+
+### Interaction States
+| Feature | Loading | Empty | Error | Success | Partial |
+|---------|---------|-------|-------|---------|---------|
+| Note List | Skeleton cards | Illustration + CTA | "Failed to load" + retry | Notes visible | Some notes loaded |
+| Note Editor | Disabled fields | N/A | "Save failed" toast | Saved indicator | Unsaved warning |
+| Reminder Set | Spinner on chip | "Add reminder" | "Reminder failed" + retry | Time chip | Pending state |
+| Sync | Footer spinner | N/A | "Sync failed" + retry | "Last synced: Xm" | Partial sync |
+
+### User Journey
+1. First open → Empty state → "No notes yet" (warm, no pressure)
+2. Create first note → Instant save → Empowered
+3. Set reminder → Time picker → Confident
+4. Notification fires → Clear preview → Relieved
+5. Returns to app → Note visible → Trusting
+
+### AI Slop Prevention
+- No "insights" or "productivity stats"
+- No onboarding tutorial
+- No AI suggestions
+- Empty state: simple line art (note + pencil)
+- Sync status in footer (not banner)
+
+### Responsive Behavior
+| Viewport | Layout | Notes per row |
+|----------|--------|---------------|
+| Phone (portrait) | Single column | 1 |
+| Phone (landscape) | Single column | 1 |
+| Tablet | Two-column (list + detail) | 2-3 (grid) |
+
+### Accessibility
+- Touch targets: 44px minimum
+- Color contrast: WCAG AA (4.5:1 text, 3:1 UI)
+- Screen reader: ContentDescription on all interactive
+- Keyboard nav: Tab through, Enter to edit, Esc to back
+- Dynamic text: Support up to 200%
+
+### Design System
+- **Material 3** components (Card, FAB, AlertDialog, Snackbar)
+- **Dynamic color** (Material You) with manual toggle
+- **4dp grid** spacing
+- **Roboto** typeface
+
+### Deferred (Low-Risk)
+1. Empty state illustration exact style → placeholder icon
+2. Sync status exact format → "Last synced: Xm ago"
+3. Delete dialog text → "Delete this note?"
+
+---
+
+## GSTACK REVIEW REPORT
+
+| Review | Trigger | Why | Runs | Status | Findings |
+|--------|---------|-----|------|--------|----------|
+| CEO Review | `/plan-ceo-review` | Scope & strategy | 1 | CLEAR | 10 proposals, 6 accepted, 3 deferred, 1 skipped |
+| Eng Review | `/plan-eng-review` | Architecture & tests | 1 | CLEAR | 0 critical gaps, 33 test paths |
+| Design Review | `/plan-design-review` | UI/UX gaps | 1 | CLEAR | 5/10 → 8/10, 7 decisions made |
+
+**UNRESOLVED:** 0
+
+**VERDICT:** CEO + ENG + DESIGN CLEARED — ready to implement

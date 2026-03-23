@@ -116,4 +116,19 @@ class NoteViewModel @Inject constructor(
     fun updateSyncStatus(status: String) {
         _syncStatus.value = status
     }
+
+    /**
+     * Import notes from Keep export.
+     * Returns count of imported notes.
+     */
+    fun importNotes(notes: List<Note>): Int {
+        var imported = 0
+        notes.forEach { note ->
+            viewModelScope.launch {
+                repository.insertNote(note)
+            }
+            imported++
+        }
+        return imported
+    }
 }

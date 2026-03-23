@@ -4,9 +4,11 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -14,13 +16,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.viewmodel.compose.viewModel
+import com.oldkeep.data.NoteImportParser
 import com.oldkeep.ui.screens.NoteEditorScreen
 import com.oldkeep.ui.screens.NoteListScreen
 import com.oldkeep.ui.screens.NoteUiModel
 import com.oldkeep.ui.theme.OldKeepTheme
 import com.oldkeep.ui.viewmodel.NoteViewModel
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import java.io.BufferedReader
 import java.io.InputStreamReader
 
@@ -39,21 +44,28 @@ class MainActivity : ComponentActivity() {
     private var isSearching: Boolean = false
     private var searchQuery: String = ""
 
+    // Import launcher
+    private lateinit var importLauncher: ActivityResultLauncher<Intent>
+    private var pendingViewModel: NoteViewModel? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         // File picker launcher for import
-        val importLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        importLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode == Activity.RESULT_OK) {
                 result.data?.data?.let { uri ->
-                    // Handle import
-                    importNotes(uri)
+                    // Import will be handled when ViewModel is available
+                    pendingViewModel?.let { vm ->
+                        performImport(uri, vm)
+                    }
                 }
             }
         }
 
         setContent {
             val viewModel: NoteViewModel = hiltViewModel()
+            pendingViewModel = viewModel
 
             OldKeepTheme {
                 Surface(
@@ -112,7 +124,7 @@ class MainActivity : ComponentActivity() {
                                     searchQuery = query
                                 },
                                 onImportNotes = {
-                                    openFilePicker(importLauncher)
+                                    openFilePicker()
                                 }
                             )
                         }
@@ -145,26 +157,47 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun openFilePicker(launcher: ActivityResultLauncher<Intent>) {
+    private fun openFilePicker() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "*/*"
             putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/html", "text/plain"))
         }
-        launcher.launch(intent)
+        importLauncher.launch(intent)
     }
 
-    private fun importNotes(uri: Uri) {
-        // Parse the imported file
-        try {
-            contentResolver.openInputStream(uri)?.use { inputStream ->
-                val reader = BufferedReader(InputStreamReader(inputStream))
-                val content = reader.readText()
-                // TODO: Call NoteImportParser and import notes
-                // For now, just show a simple message
+    private fun performImport(uri: Uri, viewModel: NoteViewModel) {
+        CoroutineScope(Dispatchers.Main).launch {
+            try {
+                contentResolver.openInputStream(uri)?.use { inputStream ->
+                    val parser = NoteImportParser()
+                    val notes = parser.parse(inputStream)
+
+                    if (notes.isEmpty()) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "No valid notes found in import",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        return@launch
+                    }
+
+                    // Import each note
+                    val imported = viewModel.importNotes(notes)
+
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Imported $imported note${if (imported > 1) "s" else ""}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(
+                    this@MainActivity,
+                    "Import failed: ${e.message}",
+                    Toast.LENGTH_LONG
+                ).show()
             }
-        } catch (e: Exception) {
-            // Handle import error
         }
     }
 

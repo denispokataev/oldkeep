@@ -6,7 +6,9 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import com.oldkeep.receivers.ReminderReceiver
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.security.SecureRandom
+import javax.inject.Inject
 
 /**
  * Schedules and cancels reminders using AlarmManager.
@@ -16,7 +18,7 @@ import java.security.SecureRandom
  * - AlarmManager unavailable → toast + retry
  * - Service unavailable → toast + retry
  */
-class ReminderScheduler(private val context: Context) {
+class ReminderScheduler @Inject constructor(@ApplicationContext private val context: Context) {
 
     private val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 

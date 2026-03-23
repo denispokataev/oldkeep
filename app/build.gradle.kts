@@ -1,8 +1,8 @@
 plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.android")
-    id("com.google.devtools.ksp")
-    id("com.google.dagger.hilt.android")
+ id("com.android.application")
+ id("org.jetbrains.kotlin.android")
+ id("com.google.devtools.ksp")
+ id("com.google.dagger.hilt.android")
 }
 
 android {
@@ -11,7 +11,7 @@ android {
 
     defaultConfig {
         applicationId = "com.oldkeep"
-        minSdk = 33  // Android 13+ only
+        minSdk = 33 // Android 13+ only
         targetSdk = 34
         versionCode = 1
         versionName = "0.1.0.0"
@@ -47,6 +47,8 @@ dependencies {
     // Core Android
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.7.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.7.0")
     implementation("androidx.activity:activity-compose:1.8.2")
 
     // Compose
@@ -71,7 +73,7 @@ dependencies {
 
     // Google Drive API - Deferred to P2 (local-first implementation)
     // implementation("com.google.android.gms:play-services-drive:19.0.0")
-    // implementation("com.google.api-client:google-api-client-android:2.2.0")
+    // implementation("com.google.api.client:google-api-client-android:2.2.0")
     // implementation("com.google.apis:google-api-services-drive:v3-rev20231204-2.0.0")
 
     // Testing

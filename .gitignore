@@ -15,3 +15,6 @@ processed_data/
 checkpoints/
 experiment_result.txt
 .gstack/
+
+.gradle/
+app/build/

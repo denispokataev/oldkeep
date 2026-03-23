@@ -86,7 +86,7 @@ From the user (verbatim priorities):
 {
   "id": "uuid-string",
   "title": "string (optional, max 200 chars)",
-  "content": "string (required, max 20000 chars)",
+  "content": "string (optional, max 20000 chars)",
   "created_at": "ISO8601 timestamp",
   "updated_at": "ISO8601 timestamp",
   "reminder_time": "ISO8601 timestamp (optional, null if no reminder)",
@@ -95,6 +95,12 @@ From the user (verbatim priorities):
   "archived": "boolean"
 }
 ```
+
+**Key clarifications:**
+- All fields optional — empty note is valid
+- Note can exist without a reminder
+- Reminder is an optional feature added via "Add reminder" button
+- If reminder scheduling fails: show toast + retry option (no automatic fallback)
 
 ### Reminder Behavior
 
@@ -216,12 +222,21 @@ Then: create a new Android project with Material Design 3, set up the Drive API,
 ### Scope Decisions
 - **Android 13+ only** — no legacy support needed
 - **Sync trigger:** On app open only (P3: background periodic)
-- **Delete:** Hard delete with confirmation dialog
-- **Conflict resolution:** Last-write-wins with timestamp
+- **Delete:** Hard delete with confirmation dialog + undo toast (3s)
+- **Conflict resolution:** Last-write-wins with timestamp (silent, no UI)
 - **Text:** Plain text only, no images
 - **Markdown lists:** Deferred to P2 (bullet points, numbered lists)
 - **Recurring reminders:** **P1 — must have** (daily/weekly/monthly)
 - **Snooze:** Skipped
+- **Pull-to-refresh:** **P1** — standard mobile pattern
+- **Sync status:** **P1** — "Last synced" in footer (never top, avoids reflow)
+- **Empty state:** **P1** — illustration when no notes exist
+- **Auto-save:** **P1** — save on every change, no work lost
+- **Search:** **P1** — full-text search via Room FTS
+- **Share intent:** Deferred to P2 (complexity: share → edit → save flow)
+- **Widget:** Deferred to P2
+- **Haptics:** Skipped (gimmick for productivity tool)
+- **Conflict UI:** Deferred to P2
 
 ### Architecture
 - **Async:** Kotlin Coroutines + Flow
@@ -241,14 +256,21 @@ Then: create a new Android project with Material Design 3, set up the Drive API,
 - Flow caching for efficiency
 - No image support
 
-### NOT in Scope
+### NOT in Scope (P1)
 - Location-based reminders (P3)
 - Background periodic sync (P3)
 - Full rich text (indefinite)
 - Snooze functionality (skipped)
+- Share intent (P2)
+- Home screen widget (P2)
+- Haptic feedback (skipped)
+- Conflict UI (P2)
 
 ### TODOs Created
 1. Location-based reminders (P3)
 2. Background periodic sync (P3)
 3. Markdown-style lists (P2)
 4. Recurring reminders — **moved to P1**
+5. Share intent support (P2)
+6. Home screen widget (P2)
+7. Conflict resolution UI (P2)

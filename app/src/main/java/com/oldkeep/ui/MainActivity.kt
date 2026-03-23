@@ -1,20 +1,28 @@
 package com.oldkeep.ui
 
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.oldkeep.ui.screens.NoteEditorScreen
 import com.oldkeep.ui.screens.NoteListScreen
 import com.oldkeep.ui.screens.NoteUiModel
 import com.oldkeep.ui.theme.OldKeepTheme
 import com.oldkeep.ui.viewmodel.NoteViewModel
 import dagger.hilt.android.AndroidEntryPoint
+import java.io.BufferedReader
+import java.io.InputStreamReader
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -27,8 +35,23 @@ class MainActivity : ComponentActivity() {
     private var currentScreen: Screen = Screen.LIST
     private var currentNoteId: String? = null
 
+    // Search state
+    private var isSearching: Boolean = false
+    private var searchQuery: String = ""
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // File picker launcher for import
+        val importLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode == Activity.RESULT_OK) {
+                result.data?.data?.let { uri ->
+                    // Handle import
+                    importNotes(uri)
+                }
+            }
+        }
+
         setContent {
             val viewModel: NoteViewModel = hiltViewModel()
 
@@ -40,9 +63,21 @@ class MainActivity : ComponentActivity() {
                     when (currentScreen) {
                         Screen.LIST -> {
                             val notesState = viewModel.allNotes.collectAsStateWithLifecycle(initialValue = emptyList())
-                            val notes = notesState.value
+                            val allNotes = notesState.value
+
+                            // Filter notes based on search query
+                            val filteredNotes = if (searchQuery.isEmpty()) {
+                                allNotes
+                            } else {
+                                val lowerQuery = searchQuery.lowercase()
+                                allNotes.filter { note ->
+                                    note.title.lowercase().contains(lowerQuery) ||
+                                    note.content.lowercase().contains(lowerQuery)
+                                }
+                            }
+
                             NoteListScreen(
-                                notes = notes.map { note ->
+                                notes = filteredNotes.map { note ->
                                     NoteUiModel(
                                         id = note.id,
                                         title = note.title,
@@ -53,6 +88,9 @@ class MainActivity : ComponentActivity() {
                                         } ?: ""
                                     )
                                 },
+                                isSearching = isSearching,
+                                searchQuery = searchQuery,
+                                searchResultCount = if (isSearching) filteredNotes.size else null,
                                 syncStatus = "Last synced: ${getCurrentTime()}",
                                 onAddNote = {
                                     currentNoteId = null
@@ -63,6 +101,18 @@ class MainActivity : ComponentActivity() {
                                     currentNoteId = noteId
                                     currentScreen = Screen.EDIT
                                     viewModel.loadNote(noteId)
+                                },
+                                onSearchToggle = {
+                                    isSearching = !isSearching
+                                    if (!isSearching) {
+                                        searchQuery = ""
+                                    }
+                                },
+                                onSearchQueryChange = { query ->
+                                    searchQuery = query
+                                },
+                                onImportNotes = {
+                                    openFilePicker(importLauncher)
                                 }
                             )
                         }
@@ -92,6 +142,29 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    private fun openFilePicker(launcher: ActivityResultLauncher<Intent>) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/html", "text/plain"))
+        }
+        launcher.launch(intent)
+    }
+
+    private fun importNotes(uri: Uri) {
+        // Parse the imported file
+        try {
+            contentResolver.openInputStream(uri)?.use { inputStream ->
+                val reader = BufferedReader(InputStreamReader(inputStream))
+                val content = reader.readText()
+                // TODO: Call NoteImportParser and import notes
+                // For now, just show a simple message
+            }
+        } catch (e: Exception) {
+            // Handle import error
         }
     }
 

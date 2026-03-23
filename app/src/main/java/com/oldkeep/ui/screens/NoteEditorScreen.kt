@@ -21,7 +21,7 @@ import java.util.*
  *
  * Features:
  * - Auto-save with debounce
- * - Add/remove reminders
+ * - Add/remove reminders with time picker
  * - Plain text editing
  * - Delete with confirmation
  */
@@ -42,6 +42,9 @@ fun NoteEditorScreen(
     var reminderTime by remember { mutableStateOf<Long?>(initialReminderTime) }
     var reminderRecurring by remember { mutableStateOf<String?>(initialReminderRecurring) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var showDatePicker by remember { mutableStateOf(false) }
+    var showTimePicker by remember { mutableStateOf(false) }
+    var tempDate by remember { mutableStateOf<Date>(Date(reminderTime ?: System.currentTimeMillis())) }
     var lastSaved by remember { mutableStateOf<String>("") }
 
     // Auto-save with 5-second debounce
@@ -50,6 +53,95 @@ fun NoteEditorScreen(
         delay(5000L)
         onSave(title, content, reminderTime, reminderRecurring)
         lastSaved = "Just now"
+    }
+
+    // Date picker dialog
+    if (showDatePicker) {
+        AlertDialog(
+            onDismissRequest = { showDatePicker = false },
+            title = { Text("Select Date") },
+            text = {
+                // Simple date picker using TextField for now
+                // Full implementation would use DatePickerDialog
+                Text("Use time picker below")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDatePicker = false
+                        showTimePicker = true
+                    }
+                ) {
+                    Text("Set Time")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    // Time picker dialog - simplified
+    if (showTimePicker) {
+        val calendar = Calendar.getInstance()
+        calendar.time = tempDate
+
+        AlertDialog(
+            onDismissRequest = { showTimePicker = false },
+            title = { Text("Set Reminder") },
+            text = {
+                Column {
+                    Text("Current: ${formatReminderTime(tempDate.time)}")
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        // Quick add buttons
+                        TextButton(
+                            onClick = {
+                                calendar.add(Calendar.HOUR_OF_DAY, 1)
+                                tempDate = calendar.time
+                            }
+                        ) {
+                            Text("+1h")
+                        }
+                        TextButton(
+                            onClick = {
+                                calendar.add(Calendar.DAY_OF_MONTH, 1)
+                                tempDate = calendar.time
+                            }
+                        ) {
+                            Text("+1d")
+                        }
+                        TextButton(
+                            onClick = {
+                                calendar.add(Calendar.HOUR_OF_DAY, -1)
+                                tempDate = calendar.time
+                            }
+                        ) {
+                            Text("-1h")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        reminderTime = tempDate.time
+                        showTimePicker = false
+                    }
+                ) {
+                    Text("Set")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTimePicker = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     Scaffold(
@@ -129,7 +221,10 @@ fun NoteEditorScreen(
                                 }
                             }
                             IconButton(
-                                onClick = { /* TODO: Open time picker */ },
+                                onClick = {
+                                    tempDate = Date(reminderTime ?: System.currentTimeMillis())
+                                    showTimePicker = true
+                                },
                                 enabled = reminderTime == null
                             ) {
                                 Icon(Icons.Default.Notifications, contentDescription = "Add reminder")

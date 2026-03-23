@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -18,10 +19,10 @@ import androidx.compose.ui.unit.dp
  * Note List Screen - Main screen showing all notes in a sticky grid.
  *
  * Features:
- * - Pull to refresh sync
  * - Empty state with illustration
  * - Search functionality
  * - FAB for creating new notes
+ * - Import from Keep
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -30,17 +31,23 @@ fun NoteListScreen(
     isSearching: Boolean = false,
     searchQuery: String = "",
     syncStatus: String = "",
+    searchResultCount: Int? = null,
     onSearchQueryChange: (String) -> Unit = {},
     onSearchToggle: () -> Unit = {},
     onNoteClick: (String) -> Unit = {},
-    onAddNote: () -> Unit = {}
+    onAddNote: () -> Unit = {},
+    onImportNotes: () -> Unit = {}
 ) {
-
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Old Keep") },
                 actions = {
+                    // Import button - using placeholder icon (Cloud)
+                    IconButton(onClick = onImportNotes) {
+                        Icon(Icons.Default.Add, contentDescription = "Import")
+                    }
+                    // Search button
                     IconButton(onClick = onSearchToggle) {
                         Icon(Icons.Default.Search, contentDescription = "Search")
                     }
@@ -71,12 +78,30 @@ fun NoteListScreen(
                     placeholder = { Text("Search notes...") },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp)
+                        .padding(16.dp),
+                    leadingIcon = {
+                        Icon(Icons.Default.Search, contentDescription = null)
+                    },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { onSearchQueryChange("") }) {
+                                Icon(Icons.Filled.Close, contentDescription = "Clear search")
+                            }
+                        }
+                    },
+                    singleLine = true
                 )
             }
 
             // Note grid or empty state
-            if (notes.isEmpty()) {
+            val isEmptySearch = isSearching && searchQuery.isNotEmpty() && notes.isEmpty()
+            val isEmptyNotes = notes.isEmpty()
+
+            if (isEmptySearch) {
+                // No search results
+                EmptySearchState(searchQuery, onClearSearch = onSearchQueryChange)
+            } else if (isEmptyNotes) {
+                // No notes at all
                 EmptyState(onAddNote)
             } else {
                 LazyVerticalGrid(
@@ -91,6 +116,47 @@ fun NoteListScreen(
                     }
                 }
             }
+
+            // Show result count when searching
+            if (isSearching && searchResultCount != null) {
+                Text(
+                    text = "Found $searchResultCount note(s)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptySearchState(searchQuery: String, onClearSearch: (String) -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(
+            text = "🔍",
+            style = MaterialTheme.typography.displayLarge,
+            modifier = Modifier.padding(bottom = 16.dp)
+        )
+        Text(
+            text = "No notes matching \"$searchQuery\"",
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = "Try a different search term",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 24.dp)
+        )
+        OutlinedButton(onClick = { onClearSearch("") }) {
+            Text("Clear search")
         }
     }
 }

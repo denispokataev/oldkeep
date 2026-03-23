@@ -1,6 +1,8 @@
 package com.oldkeep.data
 
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -153,7 +155,6 @@ class NoteDaoTest {
 
     // Helper to create in-memory DAO for testing
     private fun createNoteDao(): NoteDao {
-        // Simplified test implementation - in real tests, use Room in-memory database
         return object : NoteDao {
             private val notes = mutableMapOf<String, Note>()
 
@@ -161,12 +162,28 @@ class NoteDaoTest {
             override suspend fun update(note: Note) { notes[note.id] = note }
             override suspend fun delete(note: Note) { notes.remove(note.id) }
             override suspend fun deleteById(id: String) { notes.remove(id) }
-            override fun getAllActive() = TODO("Not implemented in test mock")
-            override suspend fun getById(id: String) = notes[id]
-            override fun getByIdFlow(id: String) = TODO("Not implemented in test mock")
-            override fun searchByQuery(query: String) = TODO("Not implemented in test mock")
-            override suspend fun getCount() = notes.size
-            override suspend fun getMostRecent() = notes.values.maxByOrNull { it.updatedAt }
+
+            override fun getAllActive(): Flow<List<Note>> =
+                flowOf(notes.values.filter { !it.archived }.toList())
+
+            override suspend fun getById(id: String): Note? = notes[id]
+
+            override fun getByIdFlow(id: String): Flow<Note?> =
+                flowOf(notes[id])
+
+            override fun searchByQuery(query: String): Flow<List<Note>> {
+                val lowerQuery = query.lowercase().replace("%", "")
+                val filtered = notes.values.filter { note ->
+                    note.title.lowercase().contains(lowerQuery) ||
+                    note.content.lowercase().contains(lowerQuery)
+                }
+                return flowOf(filtered.toList())
+            }
+
+            override suspend fun getCount(): Int = notes.size
+
+            override suspend fun getMostRecent(): Note? =
+                notes.values.maxByOrNull { it.updatedAt }
         }
     }
 }

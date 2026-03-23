@@ -11,9 +11,10 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import com.oldkeep.R
 import com.oldkeep.data.AppDatabase
+import com.oldkeep.data.Note
 import com.oldkeep.ui.MainActivity
+import kotlinx.coroutines.runBlocking
 
 /**
  * Broadcast receiver for alarm triggers.
@@ -32,18 +33,20 @@ class ReminderReceiver : BroadcastReceiver() {
             return
         }
 
-        try {
-            val db = AppDatabase.getDatabase(context)
-            val note = db.noteDao().getById(noteId)
+        runBlocking {
+            try {
+                val db = AppDatabase.getDatabase(context)
+                val note = db.noteDao().getById(noteId)
 
-            if (note == null) {
-                // Note not found - may have been deleted
-                return
+                if (note == null) {
+                    // Note not found - may have been deleted
+                    return@runBlocking
+                }
+
+                showNotification(context, note)
+            } catch (e: Exception) {
+                // Database or other error - log and return
             }
-
-            showNotification(context, note)
-        } catch (e: Exception) {
-            // Database or other error - log and return
         }
     }
 

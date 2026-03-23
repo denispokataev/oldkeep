@@ -7,12 +7,12 @@ plugins {
 
 android {
     namespace = "com.oldkeep"
-    compileSdk = 35
+    compileSdk = 34
 
     defaultConfig {
         applicationId = "com.oldkeep"
         minSdk = 33  // Android 13+ only
-        targetSdk = 35
+        targetSdk = 34
         versionCode = 1
         versionName = "0.1.0.0"
 
@@ -69,10 +69,10 @@ dependencies {
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
 
-    // Google Drive API
-    implementation("com.google.android.gms:play-services-drive:20.0.0")
-    implementation("com.google.api-client:google-api-client-android:2.2.0")
-    implementation("com.google.apis:google-api-services-drive:v3-rev20231204-2.0.0")
+    // Google Drive API - Deferred to P2 (local-first implementation)
+    // implementation("com.google.android.gms:play-services-drive:19.0.0")
+    // implementation("com.google.api-client:google-api-client-android:2.2.0")
+    // implementation("com.google.apis:google-api-services-drive:v3-rev20231204-2.0.0")
 
     // Testing
     testImplementation("junit:junit:4.13.2")

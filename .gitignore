@@ -14,3 +14,4 @@ results.tsv
 processed_data/
 checkpoints/
 experiment_result.txt
+.gstack/

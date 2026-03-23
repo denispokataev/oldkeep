@@ -1,0 +1,16 @@
+venv/
+.env
+.devcontainer/
+.claude/
+moltbook-mcp/
+CLAUDE.md
+.clinerules/
+__pycache__/
+*.db
+*.parquet
+*.npy
+*.pkl
+results.tsv
+processed_data/
+checkpoints/
+experiment_result.txt

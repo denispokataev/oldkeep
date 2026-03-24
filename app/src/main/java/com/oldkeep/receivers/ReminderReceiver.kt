@@ -13,6 +13,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.oldkeep.data.AppDatabase
 import com.oldkeep.data.Note
+import com.oldkeep.services.ReminderScheduler
 import com.oldkeep.ui.MainActivity
 import kotlinx.coroutines.runBlocking
 
@@ -44,6 +45,14 @@ class ReminderReceiver : BroadcastReceiver() {
                 }
 
                 showNotification(context, note)
+
+      // Reschedule if recurring
+      note.reminderRecurring?.let { recurring ->
+        note.reminderTime?.let { reminderTime ->
+          val scheduler = ReminderScheduler(context)
+          scheduler.rescheduleRecurring(noteId, reminderTime, recurring)
+        }
+      }
             } catch (e: Exception) {
                 // Database or other error - log and return
             }
@@ -63,7 +72,7 @@ class ReminderReceiver : BroadcastReceiver() {
         }
 
         val channelId = "reminder_notifications"
-        val title = note.title.ifEmpty { "Reminder" }
+        val title = note.title.take(50).ifEmpty { "Reminder" }
         val content = note.content.take(100)
 
         // Create notification channel if needed

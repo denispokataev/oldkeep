@@ -5,9 +5,13 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
 import com.oldkeep.receivers.ReminderReceiver
+import com.oldkeep.workers.ReminderWorker
 import dagger.hilt.android.qualifiers.ApplicationContext
-import java.security.SecureRandom
+import java.util.Calendar
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
 /**
@@ -20,85 +24,168 @@ import javax.inject.Inject
  */
 class ReminderScheduler @Inject constructor(@ApplicationContext private val context: Context) {
 
- private val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+    private val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
- /**
- * Schedule a reminder at the given time.
- * @param noteId The note ID to include in the alarm intent
- * @param timeMillis The time to schedule the alarm (epoch millis)
- * @return true if scheduled successfully, false if permission denied or failed
- */
- fun schedule(noteId: String, timeMillis: Long): Boolean {
- // Check permission first
- if (!hasPermission()) {
- return false
- }
+    /**
+     * Schedule a reminder at the given time.
+     * @param noteId The note ID to include in the alarm intent
+     * @param timeMillis The time to schedule the alarm (epoch millis)
+     * @return true if scheduled successfully, false if permission denied or failed
+     */
+    fun schedule(noteId: String, timeMillis: Long): Boolean {
+        // Check permission first
+        if (!hasPermission()) {
+            // Fallback to WorkManager if exact alarm permission denied
+            return scheduleWithWorkManager(noteId, timeMillis)
+        }
 
- return try {
- val intent = Intent(context, ReminderReceiver::class.java).apply {
- action = "com.oldkeep.REMINDER"
- putExtra("note_id", noteId)
- }
+        return try {
+            val intent = Intent(context, ReminderReceiver::class.java).apply {
+                action = "com.oldkeep.REMINDER"
+                putExtra("note_id", noteId)
+            }
 
- val pendingIntent = PendingIntent.getBroadcast(
- context,
- noteId.hashCode(),
- intent,
- PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
- )
+            val pendingIntent = PendingIntent.getBroadcast(
+                context,
+                noteId.hashCode(),
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
 
- if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
- alarmManager.setExactAndAllowWhileIdle(
- AlarmManager.RTC_WAKEUP,
- timeMillis,
- pendingIntent
- )
- } else {
- alarmManager.setExact(
- AlarmManager.RTC_WAKEUP,
- timeMillis,
- pendingIntent
- )
- }
- true
- } catch (e: SecurityException) {
- // Permission denied - user needs to grant SCHEDULE_EXACT_ALARM
- false
- } catch (e: Exception) {
- // AlarmManager unavailable or other failure
- false
- }
- }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                alarmManager.setExactAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    timeMillis,
+                    pendingIntent
+                )
+            } else {
+                alarmManager.setExact(
+                    AlarmManager.RTC_WAKEUP,
+                    timeMillis,
+                    pendingIntent
+                )
+            }
+            true
+        } catch (e: SecurityException) {
+            // Permission denied - fallback to WorkManager
+            scheduleWithWorkManager(noteId, timeMillis)
+        } catch (e: Exception) {
+            // AlarmManager unavailable or other failure
+            false
+        }
+    }
 
- /**
- * Cancel a scheduled reminder.
- * @param noteId The note ID whose alarm should be cancelled
- */
- fun cancel(noteId: String) {
- try {
- val intent = Intent(context, ReminderReceiver::class.java)
- val pendingIntent = PendingIntent.getBroadcast(
- context,
- noteId.hashCode(),
- intent,
- PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
- )
- pendingIntent?.let { alarmManager.cancel(it) }
- } catch (e: Exception) {
- // Silently ignore - cancel failure is not critical
- }
- }
+    /**
+     * Cancel a scheduled reminder.
+     * @param noteId The note ID whose alarm should be cancelled
+     */
+    fun cancel(noteId: String) {
+        try {
+            val intent = Intent(context, ReminderReceiver::class.java)
+            val pendingIntent = PendingIntent.getBroadcast(
+                context,
+                noteId.hashCode(),
+                intent,
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+            )
+            pendingIntent?.let { alarmManager.cancel(it) }
+            // Also cancel WorkManager reminder if any
+            cancelWorkManagerReminder(noteId)
+        } catch (e: Exception) {
+            // Silently ignore - cancel failure is not critical
+        }
+    }
 
- /**
- * Check if we have permission to schedule exact alarms.
- * Returns true if permission is granted or not required (older Android).
- */
- fun hasPermission(): Boolean {
- return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
- // Android 12+ requires checking canScheduleExactAlarms
- alarmManager.canScheduleExactAlarms()
- } else {
- true // Not required on older versions
- }
- }
+    /**
+     * Check if we have permission to schedule exact alarms.
+     * Returns true if permission is granted or not required (older Android).
+     */
+    fun hasPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            // Android 12+ requires checking canScheduleExactAlarms
+            alarmManager.canScheduleExactAlarms()
+        } else {
+            true // Not required on older versions
+        }
+    }
+
+    /**
+     * Reschedule a recurring reminder.
+     * @param noteId The note ID to reschedule
+     * @param timeMillis The original reminder time (epoch millis)
+     * @param recurring The recurring type (daily/weekly/monthly)
+     * @return true if rescheduled successfully
+     */
+    fun rescheduleRecurring(noteId: String, timeMillis: Long, recurring: String?): Boolean {
+        if (recurring == null) return false
+
+        val nextTime = calculateNextRecurring(timeMillis, recurring)
+        return schedule(noteId, nextTime)
+    }
+
+    /**
+     * Calculate the next occurrence based on recurring type.
+     */
+    private fun calculateNextRecurring(currentMillis: Long, recurring: String): Long {
+        val calendar = Calendar.getInstance().apply {
+            timeInMillis = currentMillis
+        }
+
+        return when (recurring.lowercase()) {
+            "daily" -> {
+                calendar.add(Calendar.DAY_OF_MONTH, 1)
+                calendar.timeInMillis
+            }
+            "weekly" -> {
+                calendar.add(Calendar.DAY_OF_MONTH, 7)
+                calendar.timeInMillis
+            }
+            "monthly" -> {
+                calendar.add(Calendar.MONTH, 1)
+                calendar.timeInMillis
+            }
+            else -> currentMillis
+        }
+    }
+
+    /**
+     * Check if a recurring type is valid.
+     */
+    fun isValidRecurring(type: String?): Boolean {
+        return when (type?.lowercase()) {
+            "daily", "weekly", "monthly", null -> true
+            else -> false
+        }
+    }
+
+    /**
+     * Schedule a reminder using WorkManager as fallback when exact alarm permission is denied.
+     * Uses approximate timing with minimum delay.
+     * @param noteId The note ID to include in the alarm intent
+     * @param timeMillis The time to schedule the alarm (epoch millis)
+     * @return true if scheduled successfully
+     */
+    fun scheduleWithWorkManager(noteId: String, timeMillis: Long): Boolean {
+        return try {
+            val delay = maxOf(0, timeMillis - System.currentTimeMillis())
+
+            val workRequest = OneTimeWorkRequestBuilder<ReminderWorker>()
+                .setInitialDelay(delay, TimeUnit.MILLISECONDS)
+                .addTag("reminder_$noteId")
+                .build()
+
+            WorkManager.getInstance(context).enqueue(workRequest)
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Cancel a WorkManager reminder.
+     * @param noteId The note ID whose alarm should be cancelled
+     */
+    fun cancelWorkManagerReminder(noteId: String) {
+        WorkManager.getInstance(context).cancelAllWorkByTag("reminder_$noteId")
+    }
 }

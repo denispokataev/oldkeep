@@ -47,6 +47,7 @@ dependencies {
     // Core Android
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
+implementation("androidx.work:work-runtime-ktx:2.9.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.7.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.7.0")
@@ -75,9 +76,9 @@ dependencies {
     // HTML parsing for Keep import
     implementation("org.jsoup:jsoup:1.17.2")
 
-    // Google Drive API - Deferred to P2 (local-first implementation)
-    // implementation("com.google.android.gms:play-services-drive:19.0.0")
-    // implementation("com.google.api.client:google-api-client-android:2.2.0")
+    // Google Drive API - for backup/restore
+    // implementation("com.google.android.gms:play-services-drive:19.0.0") // Deprecated
+    // implementation("com.google.api-client:google-api-client-android:2.2.0")
     // implementation("com.google.apis:google-api-services-drive:v3-rev20231204-2.0.0")
 
     // Testing

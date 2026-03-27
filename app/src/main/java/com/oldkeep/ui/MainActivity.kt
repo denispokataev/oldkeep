@@ -1,8 +1,10 @@
 package com.oldkeep.ui
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.result.ActivityResultLauncher
@@ -16,6 +18,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import com.oldkeep.data.NoteImportParser
 import com.oldkeep.utils.PermissionHelper
 import com.oldkeep.ui.screens.NoteEditorScreen
@@ -38,19 +43,29 @@ class MainActivity : ComponentActivity() {
     EDIT
   }
 
-  private var currentScreen: Screen = Screen.LIST
-  private var currentNoteId: String? = null
+  private var currentScreen: Screen by mutableStateOf(Screen.LIST)
+  private var currentNoteId: String? by mutableStateOf(null)
 
   // Search state
-  private var isSearching: Boolean = false
-  private var searchQuery: String = ""
+  private var isSearching: Boolean by mutableStateOf(false)
+  private var searchQuery: String by mutableStateOf("")
 
   // Import launcher
   private lateinit var importLauncher: ActivityResultLauncher<Intent>
   private var pendingViewModel: NoteViewModel? = null
 
+  // Permission request launcher
+  private lateinit var permissionLauncher: ActivityResultLauncher<Array<String>>
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+
+    // Permission request launcher
+    permissionLauncher = registerForActivityResult(
+      ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ ->
+      pendingViewModel?.checkAlarmPermission()
+    }
 
     // File picker launcher for import
     importLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -109,9 +124,9 @@ class MainActivity : ComponentActivity() {
                 searchResultCount = if (isSearching) filteredNotes.size else null,
                 syncStatus = "Last synced: ${getCurrentTime()}",
                 onAddNote = {
+                  viewModel.createNote()
                   currentNoteId = null
                   currentScreen = Screen.EDIT
-                  viewModel.createNote()
                 },
                 onNoteClick = { noteId ->
                   currentNoteId = noteId
@@ -150,15 +165,20 @@ class MainActivity : ComponentActivity() {
             Screen.EDIT -> {
               val currentNoteState = viewModel.currentNote.collectAsStateWithLifecycle()
               val currentNote = currentNoteState.value
+              val hasAlarmPermissionState = viewModel.hasAlarmPermission.collectAsStateWithLifecycle()
+
               NoteEditorScreen(
                 noteId = currentNoteId,
                 initialTitle = currentNote?.title ?: "",
                 initialContent = currentNote?.content ?: "",
                 initialReminderTime = currentNote?.reminderTime,
                 initialReminderRecurring = currentNote?.reminderRecurring,
-                hasAlarmPermission = true,
+                hasAlarmPermission = hasAlarmPermissionState.value,
                 onOpenPermissionSettings = {
                   PermissionHelper.openAppSettings(this@MainActivity)
+                },
+                onRequestPermissions = {
+                  this.requestReminderPermissions()
                 },
                 onSave = { title, content, reminderTime, recurring ->
                   viewModel.saveNote(title, content, reminderTime, recurring)
@@ -235,5 +255,19 @@ class MainActivity : ComponentActivity() {
   private fun getCurrentTime(): String {
     return java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
       .format(java.util.Date())
+  }
+
+  // Request reminder permissions (called from NoteEditorScreen)
+  fun requestReminderPermissions() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      permissionLauncher.launch(
+        arrayOf(
+          Manifest.permission.SCHEDULE_EXACT_ALARM,
+          Manifest.permission.POST_NOTIFICATIONS
+        )
+      )
+    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      permissionLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+    }
   }
 }

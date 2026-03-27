@@ -77,7 +77,7 @@ fun NoteListScreen(
         title = { Text("Old Keep") },
         actions = {
           IconButton(onClick = onImportNotes) {
-            Icon(Icons.Default.Add, contentDescription = "Import")
+            Icon(Icons.Default.Add, contentDescription = "Import notes")
           }
           IconButton(onClick = onSearchToggle) {
             Icon(Icons.Default.Search, contentDescription = "Search")

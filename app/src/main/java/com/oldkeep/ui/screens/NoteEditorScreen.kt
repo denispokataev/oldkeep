@@ -393,8 +393,14 @@ private fun DatePickerDialog(
     onDateSelected: (Date) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val todayMillis = System.currentTimeMillis()
     val datePickerState = rememberDatePickerState(
-        initialSelectedDateMillis = initialDate.time
+        initialSelectedDateMillis = initialDate.time,
+        selectableDates = object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long): Boolean {
+                return utcTimeMillis >= todayMillis
+            }
+        }
     )
 
     androidx.compose.material3.DatePickerDialog(
@@ -418,7 +424,7 @@ private fun DatePickerDialog(
     ) {
         androidx.compose.material3.DatePicker(
             state = datePickerState,
-            modifier = Modifier.padding(16.dp)
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }

@@ -24,11 +24,13 @@ abstract class AppDatabase : RoomDatabase() {
 
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
-                val instance = Room.databaseBuilder(
+                val builder = Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
                     "oldkeep_database"
-                ).build()
+                )
+                builder.addMigrations(MIGRATION_1_2)
+                val instance = builder.build()
                 INSTANCE = instance
                 instance
             }

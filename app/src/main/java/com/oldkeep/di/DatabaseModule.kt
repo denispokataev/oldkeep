@@ -3,6 +3,7 @@ package com.oldkeep.di
 import android.content.Context
 import androidx.room.Room
 import com.oldkeep.data.AppDatabase
+import com.oldkeep.data.MIGRATION_1_2
 import com.oldkeep.data.NoteDao
 import dagger.Module
 import dagger.Provides
@@ -25,7 +26,9 @@ object DatabaseModule {
             context,
             AppDatabase::class.java,
             "oldkeep_database"
-        ).build()
+        )
+            .addMigrations(MIGRATION_1_2)
+            .build()
     }
 
     @Provides

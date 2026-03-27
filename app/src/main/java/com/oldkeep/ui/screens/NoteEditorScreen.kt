@@ -50,7 +50,15 @@ fun NoteEditorScreen(
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
-    var tempDate by remember { mutableStateOf<Date>(Date(reminderTime ?: System.currentTimeMillis())) }
+    // Default to 1 hour ahead for new notes, otherwise use existing reminder time
+    val defaultDate = remember {
+        if (initialReminderTime == null) {
+            Date(System.currentTimeMillis() + 3600000) // 1 hour ahead
+        } else {
+            Date(reminderTime ?: System.currentTimeMillis())
+        }
+    }
+    var tempDate by remember { mutableStateOf<Date>(defaultDate) }
     var lastSaved by remember { mutableStateOf<String>("") }
     var isSaving by remember { mutableStateOf(false) }
 
@@ -225,35 +233,33 @@ fun NoteEditorScreen(
                         enabled = reminderTime == null || hasAlarmPermission
                     )
 
-                    // Recurrence chips row
-                    if (reminderTime != null) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            FilterChip(
-                                selected = reminderRecurring == null,
-                                onClick = { reminderRecurring = null },
-                                label = { Text("Once") }
-                            )
-                            FilterChip(
-                                selected = reminderRecurring == "daily",
-                                onClick = { reminderRecurring = "daily" },
-                                label = { Text("Daily") }
-                            )
-                            FilterChip(
-                                selected = reminderRecurring == "weekly",
-                                onClick = { reminderRecurring = "weekly" },
-                                label = { Text("Weekly") }
-                            )
-                            FilterChip(
-                                selected = reminderRecurring == "monthly",
-                                onClick = { reminderRecurring = "monthly" },
-                                label = { Text("Monthly") }
-                            )
-                        }
+                    // Recurrence chips row - always visible
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = reminderRecurring == null,
+                            onClick = { reminderRecurring = null },
+                            label = { Text("Once") }
+                        )
+                        FilterChip(
+                            selected = reminderRecurring == "daily",
+                            onClick = { reminderRecurring = "daily" },
+                            label = { Text("Daily") }
+                        )
+                        FilterChip(
+                            selected = reminderRecurring == "weekly",
+                            onClick = { reminderRecurring = "weekly" },
+                            label = { Text("Weekly") }
+                        )
+                        FilterChip(
+                            selected = reminderRecurring == "monthly",
+                            onClick = { reminderRecurring = "monthly" },
+                            label = { Text("Monthly") }
+                        )
                     }
 
                     // Action buttons

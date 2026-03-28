@@ -542,7 +542,13 @@ private fun DatePickerDialog(
   onDateSelected: (Date) -> Unit,
   onDismiss: () -> Unit
 ) {
-  val todayMillis = System.currentTimeMillis()
+  val calendar = Calendar.getInstance().apply {
+    set(Calendar.HOUR_OF_DAY, 0)
+    set(Calendar.MINUTE, 0)
+    set(Calendar.SECOND, 0)
+    set(Calendar.MILLISECOND, 0)
+  }
+  val todayMillis = calendar.timeInMillis
   val datePickerState = rememberDatePickerState(
     initialSelectedDateMillis = initialDate.time,
     selectableDates = object : SelectableDates {

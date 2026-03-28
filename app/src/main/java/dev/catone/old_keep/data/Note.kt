@@ -17,6 +17,8 @@ data class Note(
     val updatedAt: Long = System.currentTimeMillis(),
     val reminderTime: Long? = null,
     val reminderRecurring: String? = null, // "daily", "weekly", "monthly", or null
+    val reminderRecurrenceInterval: Int? = null, // Interval value for custom recurrence (e.g., 1, 2, 3...)
+    val reminderRecurrenceUnit: String? = null, // "day", "week", "month" - unit for custom recurrence
     val color: String? = null,
     val archived: Boolean = false
 )

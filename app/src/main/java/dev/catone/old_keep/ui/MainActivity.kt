@@ -156,7 +156,7 @@ class MainActivity : ComponentActivity() {
                                         hasReminder = note.reminderTime != null,
                                         formattedReminderTime = note.reminderTime?.let { ts ->
                                             formatTimestamp(ts)
-                                        } ?: ""
+                                        } ?: "", reminderRecurring = note.reminderRecurring
                                     )
                                 },
                                 isSearching = isSearching,
@@ -197,8 +197,7 @@ class MainActivity : ComponentActivity() {
                                         title = note.title,
                                         content = note.content,
                                         hasReminder = note.reminderTime != null,
-                                        formattedReminderTime = note.reminderTime?.let { ts -> formatTimestamp(ts) } ?: "",
-                                        reminderRecurring = note.reminderRecurring
+                                        formattedReminderTime = note.reminderTime?.let { ts -> formatTimestamp(ts) } ?: "", reminderRecurring = note.reminderRecurring,
                                     )
                                 },
                                 onUndoDelete = {
@@ -220,6 +219,8 @@ class MainActivity : ComponentActivity() {
                                 initialContent = currentNote?.content ?: "",
                                 initialReminderTime = currentNote?.reminderTime,
                                 initialReminderRecurring = currentNote?.reminderRecurring,
+initialRecurrenceInterval = currentNote?.reminderRecurrenceInterval,
+initialRecurrenceUnit = currentNote?.reminderRecurrenceUnit,
                                 hasAlarmPermission = hasAlarmPermissionState.value,
                                 onOpenPermissionSettings = {
                                     PermissionHelper.openAppSettings(this@MainActivity)
@@ -227,8 +228,8 @@ class MainActivity : ComponentActivity() {
                                 onPermissionRequested = {
                                     this.requestReminderPermissions()
                                 },
-                                onSave = { title, content, reminderTime, recurring ->
-                                    viewModel.saveNote(title, content, reminderTime, recurring)
+                                onSave = { title, content, reminderTime, recurring, interval, unit ->
+                                    viewModel.saveNote(title, content, reminderTime, recurring, interval, unit)
                                 },
                                 onDelete = {
                                     CoroutineScope(Dispatchers.Main).launch {

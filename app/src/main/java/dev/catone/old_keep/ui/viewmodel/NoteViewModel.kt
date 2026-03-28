@@ -93,7 +93,9 @@ class NoteViewModel @Inject constructor(
  title: String,
  content: String,
  reminderTime: Long? = null,
- reminderRecurring: String? = null
+ reminderRecurring: String? = null,
+    reminderRecurrenceInterval: Int? = 1,
+    reminderRecurrenceUnit: String? = "day"
  ): Boolean {
  var saved = true
  viewModelScope.launch {
@@ -103,6 +105,8 @@ class NoteViewModel @Inject constructor(
  content = content,
  reminderTime = reminderTime,
  reminderRecurring = reminderRecurring,
+            reminderRecurrenceInterval = reminderRecurrenceInterval,
+            reminderRecurrenceUnit = reminderRecurrenceUnit,
  updatedAt = System.currentTimeMillis()
  ) ?: return@launch
 

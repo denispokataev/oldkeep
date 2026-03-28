@@ -428,7 +428,7 @@ fun NoteEditorScreen(
               ),
               enabled = reminderTime != null
             ) {
-              Text("Delete")
+              Text("Remove")
             }
             Button(
               onClick = {
@@ -437,9 +437,9 @@ fun NoteEditorScreen(
                 showTimePicker = false
               },
               modifier = Modifier.weight(1f),
-              enabled = reminderTime != null
+              enabled = reminderTime != null || recurrenceType == "Every"
             ) {
-              Text("Save")
+              Text("Set")
             }
           }
         }

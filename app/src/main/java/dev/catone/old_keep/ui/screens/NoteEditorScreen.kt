@@ -294,7 +294,7 @@ fun NoteEditorScreen(
               if (!hasAlarmPermission) {
                 onPermissionRequested()
               } else {
-                tempDate = Date(reminderTime ?: System.currentTimeMillis())
+                if (reminderTime != null) { tempDate = Date(reminderTime) }
                 showDatePicker = true
               }
             },
@@ -311,7 +311,7 @@ fun NoteEditorScreen(
               if (!hasAlarmPermission) {
                 onPermissionRequested()
               } else {
-                tempDate = Date(reminderTime ?: System.currentTimeMillis())
+                if (reminderTime != null) { tempDate = Date(reminderTime) }
                 showTimePicker = true
               }
             },

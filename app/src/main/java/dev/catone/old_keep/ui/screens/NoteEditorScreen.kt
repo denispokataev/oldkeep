@@ -294,7 +294,8 @@ fun NoteEditorScreen(
               if (!hasAlarmPermission) {
                 onPermissionRequested()
               } else {
-                if (reminderTime != null) { tempDate = Date(reminderTime) }
+                val currentTime = reminderTime
+if (currentTime != null) { tempDate = Date(currentTime) }
                 showDatePicker = true
               }
             },
@@ -311,7 +312,8 @@ fun NoteEditorScreen(
               if (!hasAlarmPermission) {
                 onPermissionRequested()
               } else {
-                if (reminderTime != null) { tempDate = Date(reminderTime) }
+                val currentTime = reminderTime
+if (currentTime != null) { tempDate = Date(currentTime) }
                 showTimePicker = true
               }
             },

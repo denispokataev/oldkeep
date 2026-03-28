@@ -9,24 +9,26 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 
 /**
  * UI model for displaying note data in the list.
  */
 data class NoteUiModel(
-val id: String,
-val title: String,
-val content: String,
-val hasReminder: Boolean,
-val formattedReminderTime: String,
-val reminderRecurring: String? = null
+    val id: String,
+    val title: String,
+    val content: String,
+    val hasReminder: Boolean,
+    val formattedReminderTime: String,
+    val reminderRecurring: String? = null
 )
 
 /**
@@ -43,275 +45,302 @@ val reminderRecurring: String? = null
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NoteListScreen(
-notes: List<NoteUiModel> = emptyList(),
-isSearching: Boolean = false,
-searchQuery: String = "",
-syncStatus: String = "",
-searchResultCount: Int? = null,
-onSearchQueryChange: (String) -> Unit = {},
-onSearchToggle: () -> Unit = {},
-onNoteClick: (String) -> Unit = {},
-onAddNote: () -> Unit = {},
-onImportNotes: () -> Unit = {},
-onBackupToDrive: () -> Unit = {},
-onRestoreFromDrive: () -> Unit = {},
-lastDeletedNote: NoteUiModel? = null,
-onUndoDelete: () -> Unit = {},
-onClearDeleteBackup: () -> Unit = {}
+    notes: List<NoteUiModel> = emptyList(),
+    isSearching: Boolean = false,
+    searchQuery: String = "",
+    syncStatus: String = "",
+    searchResultCount: Int? = null,
+    onSearchQueryChange: (String) -> Unit = {},
+    onSearchToggle: () -> Unit = {},
+    onNoteClick: (String) -> Unit = {},
+    onAddNote: () -> Unit = {},
+    onImportNotes: () -> Unit = {},
+    onBackupToDrive: () -> Unit = {},
+    onRestoreFromDrive: () -> Unit = {},
+    lastDeletedNote: NoteUiModel? = null,
+    onUndoDelete: () -> Unit = {},
+    onClearDeleteBackup: () -> Unit = {},
+    onGoogleDriveSetup: () -> Unit = {}
 ) {
-val snackbarHostState = remember { SnackbarHostState() }
-var showBackupRestoreMenu by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
 
-// Show snackbar when a note is deleted
-LaunchedEffect(lastDeletedNote) {
-lastDeletedNote?.let { note ->
-val result = snackbarHostState.showSnackbar(
-message = "Note deleted",
-actionLabel = "Undo",
-withDismissAction = true,
-duration = SnackbarDuration.Short
-)
-if (result == SnackbarResult.ActionPerformed) {
-onUndoDelete()
-}
-onClearDeleteBackup()
-}
+    // Show snackbar when a note is deleted
+    LaunchedEffect(lastDeletedNote) {
+        lastDeletedNote?.let { note ->
+            val result = snackbarHostState.showSnackbar(
+                message = "Note deleted",
+                actionLabel = "Undo",
+                withDismissAction = true,
+                duration = SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                onUndoDelete()
+            }
+            onClearDeleteBackup()
+        }
+    }
+
+    ModalNavigationDrawer(
+        drawerContent = {
+            ModalDrawerSheet {
+                DrawerContent(
+                    onGoogleDriveSetup = {
+                        onGoogleDriveSetup()
+                        scope.launch { drawerState.close() }
+                    },
+                    onImportFromKeep = {
+                        onImportNotes()
+                        scope.launch { drawerState.close() }
+                    }
+                )
+            }
+        },
+        drawerState = drawerState,
+        content = {
+            Scaffold(
+                topBar = {
+                    TopAppBar(
+                        title = { Text("Old Keep") },
+                        navigationIcon = {
+                            IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                                Icon(Icons.Default.Menu, contentDescription = "Open menu")
+                            }
+                        },
+                        actions = {
+                            IconButton(onClick = onSearchToggle) {
+                                Icon(Icons.Default.Search, contentDescription = "Search")
+                            }
+                        }
+                    )
+                },
+                floatingActionButton = {
+                    FloatingActionButton(onClick = onAddNote) {
+                        Icon(Icons.Default.Add, contentDescription = "Add note")
+                    }
+                },
+                snackbarHost = { SnackbarHost(snackbarHostState) }
+            ) { padding ->
+                Column(modifier = Modifier.padding(padding)) {
+                    // Sync status footer
+                    if (syncStatus.isNotEmpty()) {
+                        Text(
+                            text = syncStatus,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                    }
+
+                    // Search bar (when active)
+                    if (isSearching) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = onSearchQueryChange,
+                            placeholder = { Text("Search notes...") },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            leadingIcon = {
+                                Icon(Icons.Default.Search, contentDescription = null)
+                            },
+                            trailingIcon = {
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { onSearchQueryChange("") }) {
+                                        Icon(Icons.Filled.Close, contentDescription = "Clear search")
+                                    }
+                                }
+                            },
+                            singleLine = true
+                        )
+                    }
+
+                    // Note grid or empty state
+                    val isEmptySearch = isSearching && searchQuery.isNotEmpty() && notes.isEmpty()
+                    val isEmptyNotes = notes.isEmpty()
+
+                    if (isEmptySearch) {
+                        EmptySearchState(searchQuery, onClearSearch = onSearchQueryChange)
+                    } else if (isEmptyNotes) {
+                        EmptyState(onAddNote)
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(minSize = 200.dp),
+                            contentPadding = PaddingValues(8.dp)
+                        ) {
+                            items(notes, key = { it.id }) { note ->
+                                NoteCard(
+                                    note = note,
+                                    onClick = { onNoteClick(note.id) }
+                                )
+                            }
+                        }
+                    }
+
+                    // Show result count when searching
+                    if (isSearching && searchResultCount != null) {
+                        Text(
+                            text = "Found $searchResultCount note(s)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+        }
+    )
 }
 
-Scaffold(
-topBar = {
-TopAppBar(
-title = { Text("Old Keep") },
-actions = {
-// Backup/Restore menu button
-IconButton(onClick = { showBackupRestoreMenu = true }) {
-Icon(Icons.Default.Refresh, contentDescription = "Backup/Restore")
-}
-IconButton(onClick = onSearchToggle) {
-Icon(Icons.Default.Search, contentDescription = "Search")
-}
-}
-)
-},
-floatingActionButton = {
-FloatingActionButton(onClick = onAddNote) {
-Icon(Icons.Default.Add, contentDescription = "Add note")
-}
-},
-snackbarHost = { SnackbarHost(snackbarHostState) }
-) { padding ->
-Column(modifier = Modifier.padding(padding)) {
-// Sync status footer
-if (syncStatus.isNotEmpty()) {
-Text(
-text = syncStatus,
-style = MaterialTheme.typography.labelSmall,
-modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-)
-}
-
-// Backup/Restore dropdown menu
-DropdownMenu(
-expanded = showBackupRestoreMenu,
-onDismissRequest = { showBackupRestoreMenu = false }
+@Composable
+private fun DrawerContent(
+    onGoogleDriveSetup: () -> Unit,
+    onImportFromKeep: () -> Unit
 ) {
-DropdownMenuItem(
-text = { Text("Backup to Drive") },
-onClick = {
-onBackupToDrive()
-showBackupRestoreMenu = false
-},
-leadingIcon = {
-Icon(Icons.Default.Refresh, contentDescription = null)
-}
-)
-DropdownMenuItem(
-text = { Text("Restore from Drive") },
-onClick = {
-onRestoreFromDrive()
-showBackupRestoreMenu = false
-},
-leadingIcon = {
-Icon(Icons.Filled.Refresh, contentDescription = null)
-}
-)
-}
+    Column(modifier = Modifier.padding(16.dp)) {
+        Text(
+            text = "Settings",
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(vertical = 16.dp)
+        )
 
-// Search bar (when active)
-if (isSearching) {
-OutlinedTextField(
-value = searchQuery,
-onValueChange = onSearchQueryChange,
-placeholder = { Text("Search notes...") },
-modifier = Modifier
-.fillMaxWidth()
-.padding(16.dp),
-leadingIcon = {
-Icon(Icons.Default.Search, contentDescription = null)
-},
-trailingIcon = {
-if (searchQuery.isNotEmpty()) {
-IconButton(onClick = { onSearchQueryChange("") }) {
-Icon(Icons.Filled.Close, contentDescription = "Clear search")
-}
-}
-},
-singleLine = true
-)
-}
+        NavigationDrawerItem(
+            label = { Text("Google Drive Setup") },
+            icon = {
+                Icon(Icons.Default.Settings, contentDescription = null)
+            },
+            selected = false,
+            onClick = onGoogleDriveSetup
+        )
 
-// Note grid or empty state
-val isEmptySearch = isSearching && searchQuery.isNotEmpty() && notes.isEmpty()
-val isEmptyNotes = notes.isEmpty()
-
-if (isEmptySearch) {
-EmptySearchState(searchQuery, onClearSearch = onSearchQueryChange)
-} else if (isEmptyNotes) {
-EmptyState(onAddNote)
-} else {
-LazyVerticalGrid(
-columns = GridCells.Adaptive(minSize = 200.dp),
-contentPadding = PaddingValues(8.dp)
-) {
-items(notes, key = { it.id }) { note ->
-NoteCard(
-note = note,
-onClick = { onNoteClick(note.id) }
-)
-}
-}
-}
-
-// Show result count when searching
-if (isSearching && searchResultCount != null) {
-Text(
-text = "Found $searchResultCount note(s)",
-style = MaterialTheme.typography.labelSmall,
-color = MaterialTheme.colorScheme.onSurfaceVariant,
-modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-)
-}
-}
-}
+        NavigationDrawerItem(
+            label = { Text("Import from Google Keep") },
+            icon = {
+                Icon(Icons.Default.Refresh, contentDescription = null)
+            },
+            selected = false,
+            onClick = onImportFromKeep
+        )
+    }
 }
 
 @Composable
 private fun EmptySearchState(searchQuery: String, onClearSearch: (String) -> Unit) {
-Column(
-modifier = Modifier
-.fillMaxSize()
-.padding(32.dp),
-horizontalAlignment = Alignment.CenterHorizontally,
-verticalArrangement = Arrangement.Center
-) {
-Text(
-text = "🔍",
-style = MaterialTheme.typography.displayLarge,
-modifier = Modifier.padding(bottom = 16.dp)
-)
-Text(
-text = "No notes matching \"$searchQuery\"",
-style = MaterialTheme.typography.titleLarge,
-color = MaterialTheme.colorScheme.onSurfaceVariant
-)
-Text(
-text = "Try a different search term",
-style = MaterialTheme.typography.bodyMedium,
-color = MaterialTheme.colorScheme.onSurfaceVariant,
-modifier = Modifier.padding(bottom = 24.dp)
-)
-OutlinedButton(onClick = { onClearSearch("") }) {
-Text("Clear search")
-}
-}
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(
+            text = "🔍",
+            style = MaterialTheme.typography.displayLarge,
+            modifier = Modifier.padding(bottom = 16.dp)
+        )
+        Text(
+            text = "No notes matching \"$searchQuery\"",
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = "Try a different search term",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 24.dp)
+        )
+        OutlinedButton(onClick = { onClearSearch("") }) {
+            Text("Clear search")
+        }
+    }
 }
 
 @Composable
 private fun EmptyState(onAddNote: () -> Unit) {
-Column(
-modifier = Modifier
-.fillMaxSize()
-.padding(32.dp),
-horizontalAlignment = Alignment.CenterHorizontally,
-verticalArrangement = Arrangement.Center
-) {
-Text(
-text = "📝",
-style = MaterialTheme.typography.displayLarge,
-modifier = Modifier.padding(bottom = 16.dp)
-)
-Text(
-text = "No notes yet",
-style = MaterialTheme.typography.titleLarge,
-color = MaterialTheme.colorScheme.onSurfaceVariant
-)
-Text(
-text = "Tap + to create your first note",
-style = MaterialTheme.typography.bodyMedium,
-color = MaterialTheme.colorScheme.onSurfaceVariant,
-modifier = Modifier.padding(bottom = 24.dp)
-)
-Button(onClick = onAddNote) {
-Text("Create note")
-}
-}
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(
+            text = "📝",
+            style = MaterialTheme.typography.displayLarge,
+            modifier = Modifier.padding(bottom = 16.dp)
+        )
+        Text(
+            text = "No notes yet",
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = "Tap + to create your first note",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 24.dp)
+        )
+        Button(onClick = onAddNote) {
+            Text("Create note")
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NoteCard(
-note: NoteUiModel,
-onClick: () -> Unit
+    note: NoteUiModel,
+    onClick: () -> Unit
 ) {
-Card(
-modifier = Modifier
-.fillMaxWidth()
-.padding(8.dp),
-onClick = onClick
-) {
-Column(
-modifier = Modifier.padding(16.dp)
-) {
-if (note.title.isNotEmpty()) {
-Text(
-text = note.title,
-style = MaterialTheme.typography.titleMedium,
-maxLines = 2,
-overflow = TextOverflow.Ellipsis
-)
-Spacer(modifier = Modifier.height(8.dp))
-}
-Text(
-text = note.content.take(100),
-style = MaterialTheme.typography.bodyMedium,
-maxLines = 5,
-overflow = TextOverflow.Ellipsis
-)
-if (note.hasReminder) {
-Row(
-modifier = Modifier
-.fillMaxWidth()
-.padding(top = 8.dp),
-horizontalArrangement = Arrangement.End,
-verticalAlignment = Alignment.CenterVertically
-) {
-if (!note.formattedReminderTime.isNullOrEmpty()) {
-Text(
-text = "⏰ ${note.formattedReminderTime}",
-style = MaterialTheme.typography.labelSmall,
-color = MaterialTheme.colorScheme.primary
-)
-}
-note.reminderRecurring?.let { recurring ->
-Spacer(modifier = Modifier.width(8.dp))
-Text(
-text = "(${recurring.lowercase()})",
-style = MaterialTheme.typography.labelSmall,
-color = MaterialTheme.colorScheme.secondary
-)
-}
-}
-}
-}
-}
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(8.dp),
+        onClick = onClick
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp)
+        ) {
+            if (note.title.isNotEmpty()) {
+                Text(
+                    text = note.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+            Text(
+                text = note.content.take(100),
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 5,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (note.hasReminder) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (!note.formattedReminderTime.isNullOrEmpty()) {
+                        Text(
+                            text = "⏰ ${note.formattedReminderTime}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    note.reminderRecurring?.let { recurring ->
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "(${recurring.lowercase()})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

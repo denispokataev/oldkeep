@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Old Keep</string>
+<string name="app_name">Old Keep</string>
+<string name="menu_settings">Settings</string>
+<string name="settings_google_drive_auth">Google Drive Setup</string>
+<string name="settings_import_from_keep">Import from Google Keep</string>
+<string name="drawer_open">Open navigation drawer</string>
+<string name="drawer_close">Close navigation drawer</string>
 </resources>

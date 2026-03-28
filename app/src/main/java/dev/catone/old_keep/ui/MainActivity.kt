@@ -18,9 +18,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.api.client.googleapis.extensions.android.gms.auth.GoogleAccountCredential
 import dev.catone.old_keep.data.GoogleDriveAuth
@@ -34,7 +37,6 @@ import dev.catone.old_keep.ui.viewmodel.NoteViewModel
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import java.io.BufferedReader
 import java.io.InputStreamReader
 
@@ -96,6 +98,9 @@ class MainActivity : ComponentActivity() {
                                 pendingViewModel?.restoreFromDrive(credential)
                                 Toast.makeText(this, "Restoring from Drive...", Toast.LENGTH_SHORT).show()
                             }
+                            "setup" -> {
+                                Toast.makeText(this, "Google Drive connected", Toast.LENGTH_SHORT).show()
+                            }
                         }
                         pendingAction = null
                     } else {
@@ -143,7 +148,7 @@ class MainActivity : ComponentActivity() {
                                 val lowerQuery = searchQuery.lowercase()
                                 allNotes.filter { note ->
                                     note.title.lowercase().contains(lowerQuery) ||
-                                            note.content.lowercase().contains(lowerQuery)
+                                    note.content.lowercase().contains(lowerQuery)
                                 }
                             }
 
@@ -156,7 +161,8 @@ class MainActivity : ComponentActivity() {
                                         hasReminder = note.reminderTime != null,
                                         formattedReminderTime = note.reminderTime?.let { ts ->
                                             formatTimestamp(ts)
-                                        } ?: "", reminderRecurring = note.reminderRecurring
+                                        } ?: "",
+                                        reminderRecurring = note.reminderRecurring
                                     )
                                 },
                                 isSearching = isSearching,
@@ -191,13 +197,17 @@ class MainActivity : ComponentActivity() {
                                 onRestoreFromDrive = {
                                     startRestoreFlow()
                                 },
+                                onGoogleDriveSetup = {
+                                    onGoogleDriveSetup()
+                                },
                                 lastDeletedNote = lastDeletedNote.value?.let { note ->
                                     NoteUiModel(
                                         id = note.id,
                                         title = note.title,
                                         content = note.content,
                                         hasReminder = note.reminderTime != null,
-                                        formattedReminderTime = note.reminderTime?.let { ts -> formatTimestamp(ts) } ?: "", reminderRecurring = note.reminderRecurring,
+                                        formattedReminderTime = note.reminderTime?.let { ts -> formatTimestamp(ts) } ?: "",
+                                        reminderRecurring = note.reminderRecurring,
                                     )
                                 },
                                 onUndoDelete = {
@@ -219,8 +229,8 @@ class MainActivity : ComponentActivity() {
                                 initialContent = currentNote?.content ?: "",
                                 initialReminderTime = currentNote?.reminderTime,
                                 initialReminderRecurring = currentNote?.reminderRecurring,
-initialRecurrenceInterval = currentNote?.reminderRecurrenceInterval,
-initialRecurrenceUnit = currentNote?.reminderRecurrenceUnit,
+                                initialRecurrenceInterval = currentNote?.reminderRecurrenceInterval,
+                                initialRecurrenceUnit = currentNote?.reminderRecurrenceUnit,
                                 hasAlarmPermission = hasAlarmPermissionState.value,
                                 onOpenPermissionSettings = {
                                     PermissionHelper.openAppSettings(this@MainActivity)
@@ -271,6 +281,16 @@ initialRecurrenceUnit = currentNote?.reminderRecurrenceUnit,
             }
         } else {
             pendingAction = "restore"
+            val signInIntent = GoogleDriveAuth.getSignInIntent(this)
+            googleSignInLauncher.launch(signInIntent)
+        }
+    }
+
+    fun onGoogleDriveSetup() {
+        if (GoogleDriveAuth.isSignedIn(this)) {
+            Toast.makeText(this, "Already connected to Google Drive", Toast.LENGTH_SHORT).show()
+        } else {
+            pendingAction = "setup"
             val signInIntent = GoogleDriveAuth.getSignInIntent(this)
             googleSignInLauncher.launch(signInIntent)
         }

@@ -1,9 +1,7 @@
 package dev.catone.old_keep.di
 
 import android.content.Context
-import androidx.room.Room
 import dev.catone.old_keep.data.AppDatabase
-import dev.catone.old_keep.data.MIGRATION_1_2
 import dev.catone.old_keep.data.NoteDao
 import dagger.Module
 import dagger.Provides
@@ -22,13 +20,7 @@ object DatabaseModule {
     @Provides
     @Singleton
     fun provideAppDatabase(@ApplicationContext context: Context): AppDatabase {
-        return Room.databaseBuilder(
-            context,
-            AppDatabase::class.java,
-            "oldkeep_database"
-        )
-            .addMigrations(MIGRATION_1_2)
-            .build()
+        return AppDatabase.getDatabase(context)
     }
 
     @Provides

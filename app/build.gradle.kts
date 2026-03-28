@@ -6,11 +6,11 @@ plugins {
 }
 
 android {
- namespace = "com.oldkeep"
+ namespace = "dev.catone.old_keep"
  compileSdk = 34
 
  defaultConfig {
- applicationId = "com.oldkeep"
+ applicationId = "dev.catone.old_keep"
  minSdk = 33 // Android 13+ only
  targetSdk = 34
  versionCode = 1

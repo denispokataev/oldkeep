@@ -1,0 +1,52 @@
+package dev.catone.old_keep.workers
+
+import android.content.Context
+import android.content.Intent
+import androidx.work.CoroutineWorker
+import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import dev.catone.old_keep.data.AppDatabase
+import dev.catone.old_keep.receivers.ReminderReceiver
+import dev.catone.old_keep.services.ReminderScheduler
+
+/**
+ * WorkManager worker for reminders when exact alarm permission is denied.
+ * Provides approximate timing as fallback for AlarmManager.
+ */
+class ReminderWorker(
+    context: Context,
+    params: WorkerParameters
+) : CoroutineWorker(context, params) {
+
+    override suspend fun doWork(): Result {
+        val noteId = inputData.getString("note_id") ?: return Result.failure()
+
+        return try {
+            val db = AppDatabase.getDatabase(applicationContext)
+            val note = db.noteDao().getById(noteId)
+
+            if (note == null) {
+                return Result.failure()
+            }
+
+            // Show notification via broadcast
+            val intent = Intent(applicationContext, ReminderReceiver::class.java).apply {
+                action = "dev.catone.old_keep.REMINDER"
+                putExtra("note_id", noteId)
+            }
+            applicationContext.sendBroadcast(intent)
+
+            // Reschedule if recurring
+            note.reminderRecurring?.let { recurring ->
+                note.reminderTime?.let { reminderTime ->
+                    val scheduler = ReminderScheduler(applicationContext)
+                    scheduler.rescheduleRecurring(noteId, reminderTime, recurring)
+                }
+            }
+
+            Result.success()
+        } catch (e: Exception) {
+            Result.failure()
+        }
+    }
+}

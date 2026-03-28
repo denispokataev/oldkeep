@@ -37,10 +37,10 @@ class ReminderWorker(
             applicationContext.sendBroadcast(intent)
 
             // Reschedule if recurring
-            note.reminderRecurring?.let { recurring ->
+            note.reminderRecurrenceUnit?.let { unit ->
                 note.reminderTime?.let { reminderTime ->
                     val scheduler = ReminderScheduler(applicationContext)
-                    scheduler.rescheduleRecurring(noteId, reminderTime, recurring)
+                    scheduler.rescheduleRecurring(noteId, reminderTime, unit, 1)
                 }
             }
 

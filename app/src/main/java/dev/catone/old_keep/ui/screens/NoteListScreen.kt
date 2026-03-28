@@ -28,19 +28,12 @@ data class NoteUiModel(
     val content: String,
     val hasReminder: Boolean,
     val formattedReminderTime: String,
-    val reminderRecurring: String? = null
+    val reminderRecurrenceInterval: Int? = null,
+    val reminderRecurrenceUnit: String? = null
 )
 
 /**
  * Note List Screen - Main screen showing all notes in a sticky grid.
- *
- * Features:
- * - Empty state with illustration
- * - Search functionality
- * - FAB for creating new notes
- * - Import from Keep
- * - Backup/Restore to Google Drive
- * - Undo snackbar for delete
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -66,7 +59,6 @@ fun NoteListScreen(
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
-    // Show snackbar when a note is deleted
     LaunchedEffect(lastDeletedNote) {
         lastDeletedNote?.let { note ->
             val result = snackbarHostState.showSnackbar(
@@ -123,7 +115,6 @@ fun NoteListScreen(
                 snackbarHost = { SnackbarHost(snackbarHostState) }
             ) { padding ->
                 Column(modifier = Modifier.padding(padding)) {
-                    // Sync status footer
                     if (syncStatus.isNotEmpty()) {
                         Text(
                             text = syncStatus,
@@ -132,7 +123,6 @@ fun NoteListScreen(
                         )
                     }
 
-                    // Search bar (when active)
                     if (isSearching) {
                         OutlinedTextField(
                             value = searchQuery,
@@ -155,7 +145,6 @@ fun NoteListScreen(
                         )
                     }
 
-                    // Note grid or empty state
                     val isEmptySearch = isSearching && searchQuery.isNotEmpty() && notes.isEmpty()
                     val isEmptyNotes = notes.isEmpty()
 
@@ -177,7 +166,6 @@ fun NoteListScreen(
                         }
                     }
 
-                    // Show result count when searching
                     if (isSearching && searchResultCount != null) {
                         Text(
                             text = "Found $searchResultCount note(s)",
@@ -206,18 +194,14 @@ private fun DrawerContent(
 
         NavigationDrawerItem(
             label = { Text("Google Drive Setup") },
-            icon = {
-                Icon(Icons.Default.Settings, contentDescription = null)
-            },
+            icon = { Icon(Icons.Default.Settings, contentDescription = null) },
             selected = false,
             onClick = onGoogleDriveSetup
         )
 
         NavigationDrawerItem(
             label = { Text("Import from Google Keep") },
-            icon = {
-                Icon(Icons.Default.Refresh, contentDescription = null)
-            },
+            icon = { Icon(Icons.Default.Refresh, contentDescription = null) },
             selected = false,
             onClick = onImportFromKeep
         )
@@ -331,10 +315,16 @@ private fun NoteCard(
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
-                    note.reminderRecurring?.let { recurring ->
+                    if (note.reminderRecurrenceUnit != null && note.reminderRecurrenceInterval != null) {
                         Spacer(modifier = Modifier.width(8.dp))
+                        val unitText = when (note.reminderRecurrenceUnit) {
+                            "day" -> if (note.reminderRecurrenceInterval == 1) "daily" else "every ${note.reminderRecurrenceInterval} days"
+                            "week" -> if (note.reminderRecurrenceInterval == 1) "weekly" else "every ${note.reminderRecurrenceInterval} weeks"
+                            "month" -> if (note.reminderRecurrenceInterval == 1) "monthly" else "every ${note.reminderRecurrenceInterval} months"
+                            else -> "recurring"
+                        }
                         Text(
-                            text = "(${recurring.lowercase()})",
+                            text = "($unitText)",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.secondary
                         )

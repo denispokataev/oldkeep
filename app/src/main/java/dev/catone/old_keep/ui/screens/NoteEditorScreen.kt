@@ -40,7 +40,7 @@ fun NoteEditorScreen(
   initialReminderRecurring: String? = null,
   initialRecurrenceInterval: Int? = 1,
   initialRecurrenceUnit: String? = "day",
-  onSave: (String, String, Long?, String?, Int?, String?) -> Unit = { _, _, _, _, _, _ -> },
+  onSave: (String, String, Long?, Int?, String?) -> Unit = { _, _, _, _, _ -> },
   onDelete: () -> Unit = {},
   onBack: () -> Unit = {},
   hasAlarmPermission: Boolean = true,
@@ -50,7 +50,6 @@ fun NoteEditorScreen(
   var title by remember { mutableStateOf(initialTitle) }
   var content by remember { mutableStateOf(initialContent) }
   var reminderTime by remember { mutableStateOf<Long?>(initialReminderTime) }
-  var reminderRecurring by remember { mutableStateOf<String?>(initialReminderRecurring) }
   var recurrenceType by remember {
     mutableStateOf<String?>(
       if (initialRecurrenceInterval == null || initialRecurrenceInterval == 1 && initialRecurrenceUnit == null)
@@ -92,7 +91,6 @@ fun NoteEditorScreen(
   // Update interval input when recurrenceType changes
   LaunchedEffect(recurrenceType) {
     if (recurrenceType == "Once") {
-      reminderRecurring = null
     }
   }
 
@@ -100,15 +98,15 @@ fun NoteEditorScreen(
   LaunchedEffect(noteId) {
     if (noteId != null && (initialTitle.isNotBlank() || initialContent.isNotBlank())) {
       isSaving = true
-      val finalRecurrenceType = if (recurrenceType == "Once") null else reminderRecurring
-      onSave(initialTitle, initialContent, initialReminderTime, finalRecurrenceType, initialRecurrenceInterval, initialRecurrenceUnit)
+      val finalRecurrenceUnit = if (recurrenceType == "Once") null else recurrenceUnit
+      onSave(initialTitle, initialContent, initialReminderTime, initialRecurrenceInterval, finalRecurrenceUnit)
       isSaving = false
       lastSaved = "Just now"
     }
   }
 
   // Auto-save with 1-second debounce - uses single shared timer (cancels previous job on each change)
-  LaunchedEffect(title, content, reminderTime, reminderRecurring, recurrenceInterval, recurrenceUnit) {
+  LaunchedEffect(title, content, reminderTime, recurrenceInterval, recurrenceUnit) {
     // Cancel any pending save job
     saveJob?.cancel()
 
@@ -116,8 +114,8 @@ fun NoteEditorScreen(
     saveJob = launch {
       delay(1000L)
       isSaving = true
-      val finalRecurrenceType = if (recurrenceType == "Once") null else reminderRecurring
-      onSave(title, content, reminderTime, finalRecurrenceType, recurrenceInterval, recurrenceUnit)
+      val finalRecurrenceUnit = if (recurrenceType == "Once") null else recurrenceUnit
+      onSave(title, content, reminderTime, recurrenceInterval, finalRecurrenceUnit)
       isSaving = false
       lastSaved = "Just now"
     }
@@ -127,8 +125,8 @@ fun NoteEditorScreen(
   DisposableEffect(Unit) {
     onDispose {
       // Final save when leaving the screen
-      val finalRecurrenceType = if (recurrenceType == "Once") null else reminderRecurring
-      onSave(title, content, reminderTime, finalRecurrenceType, recurrenceInterval, recurrenceUnit)
+      val finalRecurrenceUnit = if (recurrenceType == "Once") null else recurrenceUnit
+      onSave(title, content, reminderTime, recurrenceInterval, finalRecurrenceUnit)
     }
   }
 
@@ -182,7 +180,6 @@ fun NoteEditorScreen(
           showPermissionDialog = false
           // Clear the reminder if user doesn't want to grant permission
           reminderTime = null
-          reminderRecurring = null
         }) {
           Text("Cancel")
         }
@@ -333,7 +330,6 @@ fun NoteEditorScreen(
               selected = recurrenceType == "Once",
               onClick = {
                 recurrenceType = "Once"
-                reminderRecurring = null
               },
               label = { Text("Once") }
             )
@@ -343,8 +339,8 @@ fun NoteEditorScreen(
               onClick = {
                 recurrenceType = "Every"
                 // Set default recurrence pattern when switching to Every
-                if (reminderRecurring == null) {
-                  reminderRecurring = "daily"
+                if (recurrenceUnit == null) {
+                  recurrenceUnit = "day"
                 }
               },
               label = { Text("Every") }
@@ -401,12 +397,6 @@ fun NoteEditorScreen(
                       text = { Text(unit.replaceFirstChar { it.uppercase() }) },
                       onClick = {
                         recurrenceUnit = unit
-                        reminderRecurring = when (unit) {
-                          "day" -> "daily"
-                          "week" -> "weekly"
-                          "month" -> "monthly"
-                          else -> "daily"
-                        }
                         expanded = false
                       }
                     )
@@ -426,7 +416,6 @@ fun NoteEditorScreen(
             Button(
               onClick = {
                 reminderTime = null
-                reminderRecurring = null
                 recurrenceType = "Once"
                 recurrenceInterval = 1
                 recurrenceUnit = "day"

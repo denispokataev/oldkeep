@@ -162,7 +162,8 @@ class MainActivity : ComponentActivity() {
                                         formattedReminderTime = note.reminderTime?.let { ts ->
                                             formatTimestamp(ts)
                                         } ?: "",
-                                        reminderRecurring = note.reminderRecurring
+                                        reminderRecurrenceInterval = note.reminderRecurrenceInterval,
+reminderRecurrenceUnit = note.reminderRecurrenceUnit
                                     )
                                 },
                                 isSearching = isSearching,
@@ -207,7 +208,8 @@ class MainActivity : ComponentActivity() {
                                         content = note.content,
                                         hasReminder = note.reminderTime != null,
                                         formattedReminderTime = note.reminderTime?.let { ts -> formatTimestamp(ts) } ?: "",
-                                        reminderRecurring = note.reminderRecurring,
+                                        reminderRecurrenceInterval = note.reminderRecurrenceInterval,
+reminderRecurrenceUnit = note.reminderRecurrenceUnit,
                                     )
                                 },
                                 onUndoDelete = {
@@ -228,7 +230,7 @@ class MainActivity : ComponentActivity() {
                                 initialTitle = currentNote?.title ?: "",
                                 initialContent = currentNote?.content ?: "",
                                 initialReminderTime = currentNote?.reminderTime,
-                                initialReminderRecurring = currentNote?.reminderRecurring,
+                                // initialReminderRecurring is deprecated, using recurrence fields instead
                                 initialRecurrenceInterval = currentNote?.reminderRecurrenceInterval,
                                 initialRecurrenceUnit = currentNote?.reminderRecurrenceUnit,
                                 hasAlarmPermission = hasAlarmPermissionState.value,
@@ -238,8 +240,8 @@ class MainActivity : ComponentActivity() {
                                 onPermissionRequested = {
                                     this.requestReminderPermissions()
                                 },
-                                onSave = { title, content, reminderTime, recurring, interval, unit ->
-                                    viewModel.saveNote(title, content, reminderTime, recurring, interval, unit)
+                                onSave = { title, content, reminderTime, interval, unit ->
+                                    viewModel.saveNote(title, content, reminderTime, interval, unit)
                                 },
                                 onDelete = {
                                     CoroutineScope(Dispatchers.Main).launch {

@@ -84,7 +84,6 @@ class NoteImportParser {
                     createdAt = createdAt,
                     updatedAt = updatedAt,
                     reminderTime = reminderTime,
-                    reminderRecurring = null,
                     color = null,
                     archived = false
                 )
@@ -137,7 +136,6 @@ class NoteImportParser {
                     createdAt = System.currentTimeMillis(),
                     updatedAt = System.currentTimeMillis(),
                     reminderTime = null,
-                    reminderRecurring = null,
                     color = null,
                     archived = false
                 )

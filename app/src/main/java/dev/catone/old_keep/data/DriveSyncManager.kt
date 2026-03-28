@@ -37,12 +37,10 @@ class DriveSyncManager @Inject constructor(
             val existingFile = findBackupFile(driveService)
 
             if (existingFile != null) {
-                // Update existing file - delete first then create new
                 driveService.files().delete(existingFile.id).execute()
                 Log.d("DriveSync", "Deleted old backup file")
             }
 
-            // Create new file in app data folder
             val fileMetadata = File().apply {
                 name = fileName
                 mimeType = "application/json"
@@ -126,20 +124,21 @@ class DriveSyncManager @Inject constructor(
     private fun serializeNotes(notes: List<Note>): String {
         val notesJson = notes.joinToString(",\n") { note ->
             """
-  {
-    "id": "${escapeJson(note.id)}",
-    "title": "${escapeJson(note.title)}",
-    "content": "${escapeJson(note.content)}",
-    "createdAt": ${note.createdAt},
-    "updatedAt": ${note.updatedAt},
-    "reminderTime": ${note.reminderTime},
-    "reminderRecurring": ${note.reminderRecurring?.let { "\"${escapeJson(it)}\"" } ?: "null"},
-    "color": ${note.color?.let { "\"${escapeJson(it)}\"" } ?: "null"},
-    "archived": ${note.archived}
-  }
+            {
+            "id": "${escapeJson(note.id)}",
+            "title": "${escapeJson(note.title)}",
+            "content": "${escapeJson(note.content)}",
+            "createdAt": ${note.createdAt},
+            "updatedAt": ${note.updatedAt},
+            "reminderTime": ${note.reminderTime},
+            "reminderRecurrenceInterval": ${note.reminderRecurrenceInterval ?: "null"},
+            "reminderRecurrenceUnit": ${note.reminderRecurrenceUnit?.let { "\"${escapeJson(it)}\"" } ?: "null"},
+            "color": ${note.color?.let { "\"${escapeJson(it)}\"" } ?: "null"},
+            "archived": ${note.archived}
+            }
             """.trimIndent()
         }
-        return "{\n  \"notes\": [\n$notesJson\n  ],\n  \"backupDate\": ${System.currentTimeMillis()},\n  \"version\": \"1.0\"\n}"
+        return "{\n \"notes\": [\n$notesJson\n ],\n \"backupDate\": ${System.currentTimeMillis()},\n \"version\": \"1.0\"\n}"
     }
 
     private fun deserializeNotes(json: String): List<Note> {
@@ -167,7 +166,8 @@ class DriveSyncManager @Inject constructor(
                 val createdAt = extractLongValue(noteJson, "createdAt") ?: System.currentTimeMillis()
                 val updatedAt = extractLongValue(noteJson, "updatedAt") ?: System.currentTimeMillis()
                 val reminderTime = extractLongValue(noteJson, "reminderTime")
-                val reminderRecurring = extractStringValue(noteJson, "reminderRecurring")
+                val reminderRecurrenceInterval = extractIntValue(noteJson, "reminderRecurrenceInterval")
+                val reminderRecurrenceUnit = extractStringValue(noteJson, "reminderRecurrenceUnit")
                 val color = extractStringValue(noteJson, "color")
                 val archived = extractBooleanValue(noteJson, "archived")
 
@@ -178,7 +178,8 @@ class DriveSyncManager @Inject constructor(
                     createdAt = createdAt,
                     updatedAt = updatedAt,
                     reminderTime = reminderTime,
-                    reminderRecurring = reminderRecurring,
+                    reminderRecurrenceInterval = reminderRecurrenceInterval,
+                    reminderRecurrenceUnit = reminderRecurrenceUnit,
                     color = color,
                     archived = archived
                 ))
@@ -197,6 +198,11 @@ class DriveSyncManager @Inject constructor(
     private fun extractLongValue(json: String, key: String): Long? {
         val pattern = "\"$key\":\\s*(\\d+)".toRegex()
         return pattern.find(json)?.groupValues?.get(1)?.toLongOrNull()
+    }
+
+    private fun extractIntValue(json: String, key: String): Int? {
+        val pattern = "\"$key\":\\s*(\\d+)".toRegex()
+        return pattern.find(json)?.groupValues?.get(1)?.toIntOrNull()
     }
 
     private fun extractBooleanValue(json: String, key: String): Boolean {

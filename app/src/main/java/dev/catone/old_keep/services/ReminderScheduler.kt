@@ -118,10 +118,10 @@ class ReminderScheduler @Inject constructor(@ApplicationContext private val cont
    * @param recurring The recurring type (daily/weekly/monthly)
    * @return true if rescheduled successfully
    */
-  fun rescheduleRecurring(noteId: String, timeMillis: Long, recurring: String?): Boolean {
-    if (recurring == null) return false
+  fun rescheduleRecurring(noteId: String, timeMillis: Long, recurrenceUnit: String?, recurrenceInterval: Int? = 1): Boolean {
+    if (recurrenceUnit == null) return false
 
-    val nextTime = calculateNextRecurringFromCurrentTime(timeMillis, recurring)
+    val nextTime = calculateNextRecurringFromCurrentTime(timeMillis, recurrenceUnit, recurrenceInterval ?: 1)
     return schedule(noteId, nextTime)
   }
 
@@ -130,7 +130,7 @@ class ReminderScheduler @Inject constructor(@ApplicationContext private val cont
    * This ensures recurring reminders are scheduled from the date of notification,
    * not from the original scheduling date.
    */
-  private fun calculateNextRecurringFromCurrentTime(originalTimeMillis: Long, recurring: String): Long {
+  private fun calculateNextRecurringFromCurrentTime(originalTimeMillis: Long, recurrenceUnit: String, recurrenceInterval: Int): Long {
     // Get the time component (hour, minute, second) from the original reminder
     val originalCalendar = Calendar.getInstance().apply {
       timeInMillis = originalTimeMillis
@@ -148,7 +148,7 @@ class ReminderScheduler @Inject constructor(@ApplicationContext private val cont
 
       // If the calculated time is in the past, add the recurring interval
       if (before(Calendar.getInstance())) {
-        add(getRecurringUnit(recurring), 1)
+        add(getCalendarUnit(recurrenceUnit), recurrenceInterval)
       }
     }
 
@@ -158,11 +158,11 @@ class ReminderScheduler @Inject constructor(@ApplicationContext private val cont
   /**
    * Get the calendar unit for recurring type.
    */
-  private fun getRecurringUnit(recurring: String): Int {
-    return when (recurring.lowercase()) {
-      "daily" -> Calendar.DAY_OF_MONTH
-      "weekly" -> Calendar.DAY_OF_MONTH
-      "monthly" -> Calendar.MONTH
+  private fun getCalendarUnit(recurrenceUnit: String): Int {
+    return when (recurrenceUnit.lowercase()) {
+      "day" -> Calendar.DAY_OF_MONTH
+      "week" -> Calendar.WEEK_OF_YEAR
+      "month" -> Calendar.MONTH
       else -> Calendar.DAY_OF_MONTH
     }
   }

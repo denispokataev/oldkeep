@@ -93,7 +93,7 @@ class NoteViewModel @Inject constructor(
  title: String,
  content: String,
  reminderTime: Long? = null,
- reminderRecurring: String? = null,
+ // reminderRecurring is deprecated, using reminderRecurrenceUnit instead
     reminderRecurrenceInterval: Int? = 1,
     reminderRecurrenceUnit: String? = "day"
  ): Boolean {
@@ -104,7 +104,7 @@ class NoteViewModel @Inject constructor(
  title = title,
  content = content,
  reminderTime = reminderTime,
- reminderRecurring = reminderRecurring,
+ 
             reminderRecurrenceInterval = reminderRecurrenceInterval,
             reminderRecurrenceUnit = reminderRecurrenceUnit,
  updatedAt = System.currentTimeMillis()

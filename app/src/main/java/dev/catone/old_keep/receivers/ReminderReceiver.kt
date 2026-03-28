@@ -50,7 +50,7 @@ class ReminderReceiver : BroadcastReceiver() {
       note.reminderRecurrenceUnit?.let { unit ->
         note.reminderTime?.let { reminderTime ->
           val scheduler = ReminderScheduler(context)
-          scheduler.rescheduleRecurring(noteId, reminderTime, unit, 1)
+          scheduler.rescheduleRecurring(noteId, reminderTime, unit, note.reminderRecurrenceInterval)
         }
       }
             } catch (e: Exception) {

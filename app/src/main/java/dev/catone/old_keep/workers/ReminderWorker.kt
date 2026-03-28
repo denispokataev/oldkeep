@@ -40,7 +40,7 @@ class ReminderWorker(
             note.reminderRecurrenceUnit?.let { unit ->
                 note.reminderTime?.let { reminderTime ->
                     val scheduler = ReminderScheduler(applicationContext)
-                    scheduler.rescheduleRecurring(noteId, reminderTime, unit, 1)
+                    scheduler.rescheduleRecurring(noteId, reminderTime, unit, note.reminderRecurrenceInterval)
                 }
             }
 

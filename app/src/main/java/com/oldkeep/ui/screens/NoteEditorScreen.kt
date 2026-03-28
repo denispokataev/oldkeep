@@ -31,317 +31,356 @@ import java.util.*
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NoteEditorScreen(
-    noteId: String? = null,
-    initialTitle: String = "",
-    initialContent: String = "",
-    initialReminderTime: Long? = null,
-    initialReminderRecurring: String? = null,
-    onSave: (String, String, Long?, String?) -> Unit = { _, _, _, _ -> },
-    onDelete: () -> Unit = {},
-    onBack: () -> Unit = {},
-    hasAlarmPermission: Boolean = true,
-    onOpenPermissionSettings: () -> Unit = {},
-    onPermissionRequested: () -> Unit = {}
+  noteId: String? = null,
+  initialTitle: String = "",
+  initialContent: String = "",
+  initialReminderTime: Long? = null,
+  initialReminderRecurring: String? = null,
+  onSave: (String, String, Long?, String?) -> Unit = { _, _, _, _ -> },
+  onDelete: () -> Unit = {},
+  onBack: () -> Unit = {},
+  hasAlarmPermission: Boolean = true,
+  onOpenPermissionSettings: () -> Unit = {},
+  onPermissionRequested: () -> Unit = {}
 ) {
-    var title by remember { mutableStateOf(initialTitle) }
-    var content by remember { mutableStateOf(initialContent) }
-    var reminderTime by remember { mutableStateOf<Long?>(initialReminderTime) }
-    var reminderRecurring by remember { mutableStateOf<String?>(initialReminderRecurring) }
-    var showDeleteDialog by remember { mutableStateOf(false) }
-    var showDatePicker by remember { mutableStateOf(false) }
-    var showTimePicker by remember { mutableStateOf(false) }
-    // Default to 1 hour ahead for new notes, otherwise use existing reminder time
-    val defaultDate = remember {
-        if (initialReminderTime == null) {
-            Date(System.currentTimeMillis() + 3600000) // 1 hour ahead
-        } else {
-            Date(reminderTime ?: System.currentTimeMillis())
-        }
-    }
-    var tempDate by remember { mutableStateOf<Date>(defaultDate) }
-    var lastSaved by remember { mutableStateOf<String>("") }
-    var isSaving by remember { mutableStateOf(false) }
+  var title by remember { mutableStateOf(initialTitle) }
+  var content by remember { mutableStateOf(initialContent) }
+  var reminderTime by remember { mutableStateOf<Long?>(initialReminderTime) }
+  var reminderRecurring by remember { mutableStateOf<String?>(initialReminderRecurring) }
+  var showDeleteDialog by remember { mutableStateOf(false) }
+  var showDatePicker by remember { mutableStateOf(false) }
+  var showTimePicker by remember { mutableStateOf(false) }
+  var showPermissionDialog by remember { mutableStateOf(false) }
+  var hasShownInitialPermissionCheck by remember { mutableStateOf(false) }
 
-    // Auto-save with 5-second debounce
-    LaunchedEffect(title, content, reminderTime, reminderRecurring) {
-        // Show saving indicator
-        isSaving = true
-        // Wait 5 seconds after last change before saving
-        delay(5000L)
-        onSave(title, content, reminderTime, reminderRecurring)
-        isSaving = false
-        lastSaved = "Just now"
+  // Default to 1 hour ahead for new notes, otherwise use existing reminder time
+  val defaultDate = remember {
+    if (initialReminderTime == null) {
+      Date(System.currentTimeMillis() + 3600000) // 1 hour ahead
+    } else {
+      Date(reminderTime ?: System.currentTimeMillis())
     }
+  }
+  var tempDate by remember { mutableStateOf<Date>(defaultDate) }
+  var lastSaved by remember { mutableStateOf<String>("") }
+  var isSaving by remember { mutableStateOf(false) }
 
-    // Date picker dialog
-    if (showDatePicker) {
-        DatePickerDialog(
-            initialDate = tempDate,
-            onDateSelected = { selectedDate ->
-                tempDate = selectedDate
-                showDatePicker = false
-                showTimePicker = true
-            },
-            onDismiss = {
-                showDatePicker = false
-            }
-        )
+  // Check permission when reminder is set and show dialog if needed
+  LaunchedEffect(reminderTime, hasAlarmPermission) {
+    if (reminderTime != null && !hasAlarmPermission && !hasShownInitialPermissionCheck) {
+      showPermissionDialog = true
     }
+  }
 
-    // Time picker dialog
-    if (showTimePicker) {
-        TimePickerDialog(
-            initialDate = tempDate,
-            onDateTimeSelected = { finalDateTime ->
-                reminderTime = finalDateTime.time
-                showTimePicker = false
-            },
-            onDismiss = {
-                showTimePicker = false
-            }
-        )
-    }
+  // Auto-save with 5-second debounce
+  LaunchedEffect(title, content, reminderTime, reminderRecurring) {
+    // Show saving indicator
+    isSaving = true
+    // Wait 5 seconds after last change before saving
+    delay(5000L)
+    onSave(title, content, reminderTime, reminderRecurring)
+    isSaving = false
+    lastSaved = "Just now"
+  }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(if (noteId == null) "New Note" else "Edit Note") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    // Delete button (only for existing notes)
-                    if (noteId != null) {
-                        IconButton(onClick = { showDeleteDialog = true }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Delete")
-                        }
-                    }
-                }
-            )
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
+  // Date picker dialog
+  if (showDatePicker) {
+    DatePickerDialog(
+      initialDate = tempDate,
+      onDateSelected = { selectedDate ->
+        tempDate = selectedDate
+        showDatePicker = false
+        showTimePicker = true
+      },
+      onDismiss = {
+        showDatePicker = false
+      }
+    )
+  }
+
+  // Time picker dialog
+  if (showTimePicker) {
+    TimePickerDialog(
+      initialDate = tempDate,
+      onDateTimeSelected = { finalDateTime ->
+        reminderTime = finalDateTime.time
+        showTimePicker = false
+      },
+      onDismiss = {
+        showTimePicker = false
+      }
+    )
+  }
+
+  // Permission dialog - shown when trying to set reminder without permission
+  if (showPermissionDialog) {
+    AlertDialog(
+      onDismissRequest = { showPermissionDialog = false },
+      title = { Text("Permission Required") },
+      text = { Text("To set reminders, you need to grant notification and alarm permissions. Would you like to open settings?") },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            showPermissionDialog = false
+            onOpenPermissionSettings()
+          }
         ) {
-            // Alarm permission warning
-            if (!hasAlarmPermission) {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Reminder permission denied",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                            Text(
-                                text = "Enable exact alarm permissions to schedule reminders",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                        }
-                        TextButton(onClick = onOpenPermissionSettings) {
-                            Text("Open Settings")
-                        }
-                    }
-                }
-            }
-
-            // Title field
-            OutlinedTextField(
-                value = title,
-                onValueChange = { title = it },
-                label = { Text("Title") },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                maxLines = 1
-            )
-
-            // Content field
-            OutlinedTextField(
-                value = content,
-                onValueChange = { content = it },
-                label = { Text("Content") },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp)
-                    .heightIn(min = 300.dp),
-                minLines = 10
-            )
-
-            // Reminder section
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "Reminder",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    // Date row
-                    ReminderDateTimeRow(
-                        label = "Date",
-                        value = formatReminderDate(tempDate),
-                        onClick = {
-                            if (!hasAlarmPermission) {
-                                onPermissionRequested()
-                            } else {
-                                tempDate = Date(reminderTime ?: System.currentTimeMillis())
-                                showDatePicker = true
-                            }
-                        },
-                        enabled = reminderTime == null || hasAlarmPermission
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    // Time row
-                    ReminderDateTimeRow(
-                        label = "Time",
-                        value = formatReminderTimeOnly(tempDate),
-                        onClick = {
-                            if (!hasAlarmPermission) {
-                                onPermissionRequested()
-                            } else {
-                                tempDate = Date(reminderTime ?: System.currentTimeMillis())
-                                showTimePicker = true
-                            }
-                        },
-                        enabled = reminderTime == null || hasAlarmPermission
-                    )
-
-                    // Recurrence chips row - always visible
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilterChip(
-                            selected = reminderRecurring == null,
-                            onClick = { reminderRecurring = null },
-                            label = { Text("Once") }
-                        )
-                        FilterChip(
-                            selected = reminderRecurring == "daily",
-                            onClick = { reminderRecurring = "daily" },
-                            label = { Text("Daily") }
-                        )
-                        FilterChip(
-                            selected = reminderRecurring == "weekly",
-                            onClick = { reminderRecurring = "weekly" },
-                            label = { Text("Weekly") }
-                        )
-                        FilterChip(
-                            selected = reminderRecurring == "monthly",
-                            onClick = { reminderRecurring = "monthly" },
-                            label = { Text("Monthly") }
-                        )
-                    }
-
-                    // Action buttons
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                reminderTime = null
-                                reminderRecurring = null
-                                tempDate = Date()
-                            },
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.error
-                            ),
-                            enabled = reminderTime != null
-                        ) {
-                            Text("Delete")
-                        }
-                        Button(
-                            onClick = {
-                                // Save and close dialog if open
-                                showDatePicker = false
-                                showTimePicker = false
-                            },
-                            modifier = Modifier.weight(1f),
-                            enabled = reminderTime != null
-                        ) {
-                            Text("Save")
-                        }
-                    }
-                }
-            }
-
-            // Last saved indicator
-            if (isSaving) {
-                Text(
-                    text = "Saving...",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(16.dp)
-                )
-            } else if (lastSaved.isNotEmpty()) {
-                Text(
-                    text = "Last saved: $lastSaved",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(16.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(32.dp))
+          Text("Open Settings")
         }
-    }
+      },
+      dismissButton = {
+        TextButton(onClick = {
+          showPermissionDialog = false
+          // Clear the reminder if user doesn't want to grant permission
+          reminderTime = null
+          reminderRecurring = null
+        }) {
+          Text("Cancel")
+        }
+      }
+    )
+  }
 
-    // Delete confirmation dialog
-    if (showDeleteDialog) {
-        AlertDialog(
-            onDismissRequest = { showDeleteDialog = false },
-            title = { Text("Delete Note") },
-            text = { Text("Are you sure you want to delete this note? This action cannot be undone.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onDelete()
-                        showDeleteDialog = false
-                    }
-                ) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteDialog = false }) {
-                    Text("Cancel")
-                }
+  Scaffold(
+    topBar = {
+      TopAppBar(
+        title = { Text(if (noteId == null) "New Note" else "Edit Note") },
+        navigationIcon = {
+          IconButton(onClick = onBack) {
+            Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+          }
+        },
+        actions = {
+          // Delete button (only for existing notes)
+          if (noteId != null) {
+            IconButton(onClick = { showDeleteDialog = true }) {
+              Icon(Icons.Default.Delete, contentDescription = "Delete")
             }
-        )
+          }
+        }
+      )
     }
+  ) { padding ->
+    Column(
+      modifier = Modifier
+        .fillMaxSize()
+        .padding(padding)
+        .verticalScroll(rememberScrollState())
+    ) {
+      // Alarm permission warning
+      if (!hasAlarmPermission) {
+        Card(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(16.dp),
+          colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.errorContainer
+          )
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Reminder permission denied",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onErrorContainer
+              )
+              Text(
+                text = "Enable exact alarm permissions to schedule reminders",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer
+              )
+            }
+            TextButton(onClick = onOpenPermissionSettings) {
+              Text("Open Settings")
+            }
+          }
+        }
+      }
+
+      // Title field
+      OutlinedTextField(
+        value = title,
+        onValueChange = { title = it },
+        label = { Text("Title") },
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(16.dp),
+        maxLines = 1
+      )
+
+      // Content field
+      OutlinedTextField(
+        value = content,
+        onValueChange = { content = it },
+        label = { Text("Content") },
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(16.dp)
+          .heightIn(min = 300.dp),
+        minLines = 10
+      )
+
+      // Reminder section
+      Card(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 16.dp, vertical = 8.dp)
+      ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+          Text(
+            text = "Reminder",
+            style = MaterialTheme.typography.titleMedium
+          )
+
+          Spacer(modifier = Modifier.height(16.dp))
+
+          // Date row
+          ReminderDateTimeRow(
+            label = "Date",
+            value = formatReminderDate(tempDate),
+            onClick = {
+              if (!hasAlarmPermission) {
+                onPermissionRequested()
+              } else {
+                tempDate = Date(reminderTime ?: System.currentTimeMillis())
+                showDatePicker = true
+              }
+            },
+            enabled = reminderTime == null || hasAlarmPermission
+          )
+
+          Spacer(modifier = Modifier.height(8.dp))
+
+          // Time row
+          ReminderDateTimeRow(
+            label = "Time",
+            value = formatReminderTimeOnly(tempDate),
+            onClick = {
+              if (!hasAlarmPermission) {
+                onPermissionRequested()
+              } else {
+                tempDate = Date(reminderTime ?: System.currentTimeMillis())
+                showTimePicker = true
+              }
+            },
+            enabled = reminderTime == null || hasAlarmPermission
+          )
+
+          // Recurrence chips row - always visible
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(top = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            FilterChip(
+              selected = reminderRecurring == null,
+              onClick = { reminderRecurring = null },
+              label = { Text("Once") }
+            )
+            FilterChip(
+              selected = reminderRecurring == "daily",
+              onClick = { reminderRecurring = "daily" },
+              label = { Text("Daily") }
+            )
+            FilterChip(
+              selected = reminderRecurring == "weekly",
+              onClick = { reminderRecurring = "weekly" },
+              label = { Text("Weekly") }
+            )
+            FilterChip(
+              selected = reminderRecurring == "monthly",
+              onClick = { reminderRecurring = "monthly" },
+              label = { Text("Monthly") }
+            )
+          }
+
+          // Action buttons
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(top = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            Button(
+              onClick = {
+                reminderTime = null
+                reminderRecurring = null
+                tempDate = Date()
+              },
+              modifier = Modifier.weight(1f),
+              colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.error
+              ),
+              enabled = reminderTime != null
+            ) {
+              Text("Delete")
+            }
+            Button(
+              onClick = {
+                // Save and close dialog if open
+                showDatePicker = false
+                showTimePicker = false
+              },
+              modifier = Modifier.weight(1f),
+              enabled = reminderTime != null
+            ) {
+              Text("Save")
+            }
+          }
+        }
+      }
+
+      // Last saved indicator
+      if (isSaving) {
+        Text(
+          text = "Saving...",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.padding(16.dp)
+        )
+      } else if (lastSaved.isNotEmpty()) {
+        Text(
+          text = "Last saved: $lastSaved",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.padding(16.dp)
+        )
+      }
+
+      Spacer(modifier = Modifier.height(32.dp))
+    }
+  }
+
+  // Delete confirmation dialog
+  if (showDeleteDialog) {
+    AlertDialog(
+      onDismissRequest = { showDeleteDialog = false },
+      title = { Text("Delete Note") },
+      text = { Text("Are you sure you want to delete this note? This action cannot be undone.") },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            onDelete()
+            showDeleteDialog = false
+          }
+        ) {
+          Text("Delete", color = MaterialTheme.colorScheme.error)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showDeleteDialog = false }) {
+          Text("Cancel")
+        }
+      }
+    )
+  }
 }
 
 /**
@@ -349,38 +388,38 @@ fun NoteEditorScreen(
  */
 @Composable
 private fun ReminderDateTimeRow(
-    label: String,
-    value: String,
-    onClick: () -> Unit,
-    enabled: Boolean = true
+  label: String,
+  value: String,
+  onClick: () -> Unit,
+  enabled: Boolean = true
 ) {
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .then(if (enabled) Modifier.clickable { onClick() } else Modifier),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    verticalAlignment = Alignment.CenterVertically
+  ) {
+    Text(
+      text = label,
+      style = MaterialTheme.typography.bodyMedium
+    )
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(if (enabled) Modifier.clickable { onClick() } else Modifier),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+      verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium
-        )
-        Row(
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Icon(
-                imageVector = Icons.Default.ArrowForward,
-                contentDescription = "Select $label",
-                modifier = Modifier.size(20.dp),
-                tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
+      Text(
+        text = value,
+        style = MaterialTheme.typography.bodyMedium,
+        color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+      )
+      Icon(
+        imageVector = Icons.Default.ArrowForward,
+        contentDescription = "Select $label",
+        modifier = Modifier.size(20.dp),
+        tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+      )
     }
+  }
 }
 
 /**
@@ -389,44 +428,44 @@ private fun ReminderDateTimeRow(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DatePickerDialog(
-    initialDate: Date,
-    onDateSelected: (Date) -> Unit,
-    onDismiss: () -> Unit
+  initialDate: Date,
+  onDateSelected: (Date) -> Unit,
+  onDismiss: () -> Unit
 ) {
-    val todayMillis = System.currentTimeMillis()
-    val datePickerState = rememberDatePickerState(
-        initialSelectedDateMillis = initialDate.time,
-        selectableDates = object : SelectableDates {
-            override fun isSelectableDate(utcTimeMillis: Long): Boolean {
-                return utcTimeMillis >= todayMillis
-            }
-        }
-    )
-
-    androidx.compose.material3.DatePickerDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    val selectedMillis = datePickerState.selectedDateMillis ?: System.currentTimeMillis()
-                    val newDate = Date(selectedMillis)
-                    onDateSelected(newDate)
-                }
-            ) {
-                Text("OK")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
-        }
-    ) {
-        androidx.compose.material3.DatePicker(
-            state = datePickerState,
-            modifier = Modifier.fillMaxWidth()
-        )
+  val todayMillis = System.currentTimeMillis()
+  val datePickerState = rememberDatePickerState(
+    initialSelectedDateMillis = initialDate.time,
+    selectableDates = object : SelectableDates {
+      override fun isSelectableDate(utcTimeMillis: Long): Boolean {
+        return utcTimeMillis >= todayMillis
+      }
     }
+  )
+
+  androidx.compose.material3.DatePickerDialog(
+    onDismissRequest = onDismiss,
+    confirmButton = {
+      TextButton(
+        onClick = {
+          val selectedMillis = datePickerState.selectedDateMillis ?: System.currentTimeMillis()
+          val newDate = Date(selectedMillis)
+          onDateSelected(newDate)
+        }
+      ) {
+        Text("OK")
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) {
+        Text("Cancel")
+      }
+    }
+  ) {
+    androidx.compose.material3.DatePicker(
+      state = datePickerState,
+      modifier = Modifier.fillMaxWidth()
+    )
+  }
 }
 
 /**
@@ -435,73 +474,73 @@ private fun DatePickerDialog(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TimePickerDialog(
-    initialDate: Date,
-    onDateTimeSelected: (Date) -> Unit,
-    onDismiss: () -> Unit
+  initialDate: Date,
+  onDateTimeSelected: (Date) -> Unit,
+  onDismiss: () -> Unit
 ) {
-    val calendar = Calendar.getInstance().apply { time = initialDate }
-    val timePickerState = rememberTimePickerState(
-        initialHour = calendar.get(Calendar.HOUR_OF_DAY),
-        initialMinute = calendar.get(Calendar.MINUTE),
-        is24Hour = true
-    )
+  val calendar = Calendar.getInstance().apply { time = initialDate }
+  val timePickerState = rememberTimePickerState(
+    initialHour = calendar.get(Calendar.HOUR_OF_DAY),
+    initialMinute = calendar.get(Calendar.MINUTE),
+    is24Hour = true
+  )
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Select Time") },
-        text = {
-            Column {
-                Text("Selected date: ${formatReminderDate(initialDate)}")
-                Spacer(modifier = Modifier.height(16.dp))
-                androidx.compose.material3.TimePicker(
-                    state = timePickerState
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    val finalCalendar = Calendar.getInstance().apply {
-                        timeInMillis = initialDate.time
-                        set(Calendar.HOUR_OF_DAY, timePickerState.hour)
-                        set(Calendar.MINUTE, timePickerState.minute)
-                        set(Calendar.SECOND, 0)
-                        set(Calendar.MILLISECOND, 0)
-                    }
-                    onDateTimeSelected(finalCalendar.time)
-                }
-            ) {
-                Text("OK")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Select Time") },
+    text = {
+      Column {
+        Text("Selected date: ${formatReminderDate(initialDate)}")
+        Spacer(modifier = Modifier.height(16.dp))
+        androidx.compose.material3.TimePicker(
+          state = timePickerState
+        )
+      }
+    },
+    confirmButton = {
+      TextButton(
+        onClick = {
+          val finalCalendar = Calendar.getInstance().apply {
+            timeInMillis = initialDate.time
+            set(Calendar.HOUR_OF_DAY, timePickerState.hour)
+            set(Calendar.MINUTE, timePickerState.minute)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+          }
+          onDateTimeSelected(finalCalendar.time)
         }
-    )
+      ) {
+        Text("OK")
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) {
+        Text("Cancel")
+      }
+    }
+  )
 }
 
 private fun formatReminderDate(date: Date): String {
-    val format = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault())
-    return format.format(date)
+  val format = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault())
+  return format.format(date)
 }
 
 private fun formatReminderTime(timestamp: Long): String {
-    val date = Date(timestamp)
-    val format = SimpleDateFormat("MMM dd, yyyy HH:mm", Locale.getDefault())
-    return format.format(date)
+  val date = Date(timestamp)
+  val format = SimpleDateFormat("MMM dd, yyyy HH:mm", Locale.getDefault())
+  return format.format(date)
 }
 
 private fun formatReminderTimeOnly(date: Date): String {
-    val format = SimpleDateFormat("HH:mm", Locale.getDefault())
-    return format.format(date)
+  val format = SimpleDateFormat("HH:mm", Locale.getDefault())
+  return format.format(date)
 }
 
 private fun formatDateOnly(timestamp: Long): String {
-    val date = Date(timestamp)
-    val format = SimpleDateFormat("EEEE, MMM dd, yyyy", Locale.getDefault())
-    return format.format(date)
+  val date = Date(timestamp)
+  val format = SimpleDateFormat("EEEE, MMM dd, yyyy", Locale.getDefault())
+  return format.format(date)
 }
 
 // UI model is defined in NoteListScreen.kt to avoid duplication

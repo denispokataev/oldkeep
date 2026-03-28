@@ -8,7 +8,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -36,6 +37,7 @@ val reminderRecurring: String? = null
  * - Search functionality
  * - FAB for creating new notes
  * - Import from Keep
+ * - Backup/Restore to Google Drive
  * - Undo snackbar for delete
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -51,11 +53,14 @@ onSearchToggle: () -> Unit = {},
 onNoteClick: (String) -> Unit = {},
 onAddNote: () -> Unit = {},
 onImportNotes: () -> Unit = {},
+onBackupToDrive: () -> Unit = {},
+onRestoreFromDrive: () -> Unit = {},
 lastDeletedNote: NoteUiModel? = null,
 onUndoDelete: () -> Unit = {},
 onClearDeleteBackup: () -> Unit = {}
 ) {
 val snackbarHostState = remember { SnackbarHostState() }
+var showBackupRestoreMenu by remember { mutableStateOf(false) }
 
 // Show snackbar when a note is deleted
 LaunchedEffect(lastDeletedNote) {
@@ -78,8 +83,9 @@ topBar = {
 TopAppBar(
 title = { Text("Old Keep") },
 actions = {
-IconButton(onClick = onImportNotes) {
-Icon(Icons.Default.Add, contentDescription = "Import notes")
+// Backup/Restore menu button
+IconButton(onClick = { showBackupRestoreMenu = true }) {
+Icon(Icons.Default.Refresh, contentDescription = "Backup/Restore")
 }
 IconButton(onClick = onSearchToggle) {
 Icon(Icons.Default.Search, contentDescription = "Search")
@@ -101,6 +107,33 @@ Text(
 text = syncStatus,
 style = MaterialTheme.typography.labelSmall,
 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+)
+}
+
+// Backup/Restore dropdown menu
+DropdownMenu(
+expanded = showBackupRestoreMenu,
+onDismissRequest = { showBackupRestoreMenu = false }
+) {
+DropdownMenuItem(
+text = { Text("Backup to Drive") },
+onClick = {
+onBackupToDrive()
+showBackupRestoreMenu = false
+},
+leadingIcon = {
+Icon(Icons.Default.Refresh, contentDescription = null)
+}
+)
+DropdownMenuItem(
+text = { Text("Restore from Drive") },
+onClick = {
+onRestoreFromDrive()
+showBackupRestoreMenu = false
+},
+leadingIcon = {
+Icon(Icons.Filled.Refresh, contentDescription = null)
+}
 )
 }
 

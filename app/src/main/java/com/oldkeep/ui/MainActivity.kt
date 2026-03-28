@@ -21,6 +21,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.api.client.googleapis.extensions.android.gms.auth.GoogleAccountCredential
+import com.oldkeep.data.GoogleDriveAuth
 import com.oldkeep.data.NoteImportParser
 import com.oldkeep.utils.PermissionHelper
 import com.oldkeep.ui.screens.NoteEditorScreen
@@ -38,253 +41,317 @@ import java.io.InputStreamReader
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
-  enum class Screen {
-    LIST,
-    EDIT
-  }
+    enum class Screen {
+        LIST,
+        EDIT
+    }
 
-  private var currentScreen: Screen by mutableStateOf(Screen.LIST)
-  private var currentNoteId: String? by mutableStateOf(null)
+    private var currentScreen: Screen by mutableStateOf(Screen.LIST)
+    private var currentNoteId: String? by mutableStateOf(null)
 
-  // Search state
-  private var isSearching: Boolean by mutableStateOf(false)
-  private var searchQuery: String by mutableStateOf("")
+    // Search state
+    private var isSearching: Boolean by mutableStateOf(false)
+    private var searchQuery: String by mutableStateOf("")
 
-  // Import launcher
-  private lateinit var importLauncher: ActivityResultLauncher<Intent>
-  private var pendingViewModel: NoteViewModel? = null
-
-  // Permission request launcher
-  private lateinit var permissionLauncher: ActivityResultLauncher<Array<String>>
-
-  override fun onCreate(savedInstanceState: Bundle?) {
-    super.onCreate(savedInstanceState)
+    // Import launcher
+    private lateinit var importLauncher: ActivityResultLauncher<Intent>
+    private var pendingViewModel: NoteViewModel? = null
 
     // Permission request launcher
-    permissionLauncher = registerForActivityResult(
-      ActivityResultContracts.RequestMultiplePermissions()
-    ) { _ ->
-      pendingViewModel?.checkAlarmPermission()
-    }
+    private lateinit var permissionLauncher: ActivityResultLauncher<Array<String>>
 
-    // Request permissions on first launch
-    requestPermissionsIfNeeded()
+    // Google Sign-In launcher for Drive backup/restore
+    private lateinit var googleSignInLauncher: ActivityResultLauncher<Intent>
+    private var pendingCredential: GoogleAccountCredential? = null
 
-    // File picker launcher for import
-    importLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-      if (result.resultCode == Activity.RESULT_OK) {
-        result.data?.data?.let { uri ->
-          // Import will be handled when ViewModel is available
-          pendingViewModel?.let { vm ->
-            performImport(uri, vm)
-          }
+    // Action to perform after sign-in (backup or restore)
+    private var pendingAction: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        // Permission request launcher
+        permissionLauncher = registerForActivityResult(
+            ActivityResultContracts.RequestMultiplePermissions()
+        ) { _ ->
+            pendingViewModel?.checkAlarmPermission()
         }
-      }
-    }
 
-    setContent {
-      val viewModel: NoteViewModel = hiltViewModel()
-      pendingViewModel = viewModel
-
-      // Observe last deleted note for undo snackbar
-      val lastDeletedNote = viewModel.lastDeletedNote.collectAsStateWithLifecycle()
-
-      OldKeepTheme {
-        Surface(
-          modifier = Modifier.fillMaxSize(),
-          color = MaterialTheme.colorScheme.background
-        ) {
-          when (currentScreen) {
-            Screen.LIST -> {
-              val notesState = viewModel.allNotes.collectAsStateWithLifecycle(initialValue = emptyList())
-              val allNotes = notesState.value
-
-              // Filter notes based on search query
-              val filteredNotes = if (searchQuery.isEmpty()) {
-                allNotes
-              } else {
-                val lowerQuery = searchQuery.lowercase()
-                allNotes.filter { note ->
-                  note.title.lowercase().contains(lowerQuery) ||
-                    note.content.lowercase().contains(lowerQuery)
-                }
-              }
-
-              NoteListScreen(
-                notes = filteredNotes.map { note ->
-                  NoteUiModel(
-                    id = note.id,
-                    title = note.title,
-                    content = note.content,
-                    hasReminder = note.reminderTime != null,
-                    formattedReminderTime = note.reminderTime?.let { ts ->
-                      formatTimestamp(ts)
-                    } ?: ""
-                  )
-                },
-                isSearching = isSearching,
-                searchQuery = searchQuery,
-                searchResultCount = if (isSearching) filteredNotes.size else null,
-                syncStatus = "Last synced: ${getCurrentTime()}",
-                onAddNote = {
-                  viewModel.createNote()
-                  currentNoteId = null
-                  currentScreen = Screen.EDIT
-                },
-                onNoteClick = { noteId ->
-                  currentNoteId = noteId
-                  currentScreen = Screen.EDIT
-                  viewModel.loadNote(noteId)
-                },
-                onSearchToggle = {
-                  isSearching = !isSearching
-                  if (!isSearching) {
-                    searchQuery = ""
-                  }
-                },
-                onSearchQueryChange = { query ->
-                  searchQuery = query
-                },
-                onImportNotes = {
-                  openFilePicker()
-                },
-                lastDeletedNote = lastDeletedNote.value?.let { note ->
-                  NoteUiModel(
-                    id = note.id,
-                    title = note.title,
-                    content = note.content,
-                    hasReminder = note.reminderTime != null,
-                    formattedReminderTime = note.reminderTime?.let { ts -> formatTimestamp(ts) } ?: "", reminderRecurring = note.reminderRecurring
-                  )
-                },
-                onUndoDelete = {
-                  viewModel.undoDelete()
-                },
-                onClearDeleteBackup = {
-                  viewModel.clearDeleteBackup()
-                }
-              )
-            }
-            Screen.EDIT -> {
-              val currentNoteState = viewModel.currentNote.collectAsStateWithLifecycle()
-              val currentNote = currentNoteState.value
-              val hasAlarmPermissionState = viewModel.hasAlarmPermission.collectAsStateWithLifecycle()
-
-              NoteEditorScreen(
-                noteId = currentNoteId,
-                initialTitle = currentNote?.title ?: "",
-                initialContent = currentNote?.content ?: "",
-                initialReminderTime = currentNote?.reminderTime,
-                initialReminderRecurring = currentNote?.reminderRecurring,
-                hasAlarmPermission = hasAlarmPermissionState.value,
-                onOpenPermissionSettings = {
-                  PermissionHelper.openAppSettings(this@MainActivity)
-                },
-                onPermissionRequested = {
-                  this.requestReminderPermissions()
-                },
-                onSave = { title, content, reminderTime, recurring ->
-                  viewModel.saveNote(title, content, reminderTime, recurring)
-                },
-                onDelete = {
-                  CoroutineScope(Dispatchers.Main).launch {
-                    currentNoteId?.let { id ->
-                      viewModel.deleteNote(id)
+        // Google Sign-In launcher
+        googleSignInLauncher = registerForActivityResult(
+            ActivityResultContracts.StartActivityForResult()
+        ) { result ->
+            if (result.resultCode == Activity.RESULT_OK) {
+                val account = GoogleSignIn.getLastSignedInAccount(this)
+                account?.let {
+                    val credential = GoogleDriveAuth.createCredential(this)
+                    if (credential != null) {
+                        pendingCredential = credential
+                        when (pendingAction) {
+                            "backup" -> {
+                                pendingViewModel?.backupToDrive(credential)
+                                Toast.makeText(this, "Backing up to Drive...", Toast.LENGTH_SHORT).show()
+                            }
+                            "restore" -> {
+                                pendingViewModel?.restoreFromDrive(credential)
+                                Toast.makeText(this, "Restoring from Drive...", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        pendingAction = null
+                    } else {
+                        Toast.makeText(this, "Failed to get Drive credential", Toast.LENGTH_SHORT).show()
                     }
-                    currentScreen = Screen.LIST
-                  }
-                },
-                onBack = {
-                  currentScreen = Screen.LIST
                 }
-              )
+            } else {
+                Toast.makeText(this, "Sign in cancelled", Toast.LENGTH_SHORT).show()
             }
-          }
         }
-      }
-    }
-  }
 
-  private fun openFilePicker() {
-    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-      addCategory(Intent.CATEGORY_OPENABLE)
-      type = "*/*"
-      putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/html", "text/plain"))
-    }
-    importLauncher.launch(intent)
-  }
+        // Request permissions on first launch
+        requestPermissionsIfNeeded()
 
-  private fun performImport(uri: Uri, viewModel: NoteViewModel) {
-    CoroutineScope(Dispatchers.Main).launch {
-      try {
-        contentResolver.openInputStream(uri)?.use { inputStream ->
-          val parser = NoteImportParser()
-          val notes = parser.parse(inputStream)
-
-          if (notes.isEmpty()) {
-            Toast.makeText(
-              this@MainActivity,
-              "No valid notes found in import",
-              Toast.LENGTH_LONG
-            ).show()
-            return@launch
-          }
-
-          // Import each note
-          val imported = viewModel.importNotes(notes)
-
-          Toast.makeText(
-            this@MainActivity,
-            "Imported $imported note${if (imported > 1) "s" else ""}",
-            Toast.LENGTH_LONG
-          ).show()
+        // File picker launcher for import
+        importLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode == Activity.RESULT_OK) {
+                result.data?.data?.let { uri ->
+                    pendingViewModel?.let { vm ->
+                        performImport(uri, vm)
+                    }
+                }
+            }
         }
-      } catch (e: Exception) {
-        Toast.makeText(
-          this@MainActivity,
-          "Import failed: ${e.message}",
-          Toast.LENGTH_LONG
-        ).show()
-      }
+
+        setContent {
+            val viewModel: NoteViewModel = hiltViewModel()
+            pendingViewModel = viewModel
+
+            val lastDeletedNote = viewModel.lastDeletedNote.collectAsStateWithLifecycle()
+
+            OldKeepTheme {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
+                    when (currentScreen) {
+                        Screen.LIST -> {
+                            val notesState = viewModel.allNotes.collectAsStateWithLifecycle(initialValue = emptyList())
+                            val allNotes = notesState.value
+
+                            val filteredNotes = if (searchQuery.isEmpty()) {
+                                allNotes
+                            } else {
+                                val lowerQuery = searchQuery.lowercase()
+                                allNotes.filter { note ->
+                                    note.title.lowercase().contains(lowerQuery) ||
+                                            note.content.lowercase().contains(lowerQuery)
+                                }
+                            }
+
+                            NoteListScreen(
+                                notes = filteredNotes.map { note ->
+                                    NoteUiModel(
+                                        id = note.id,
+                                        title = note.title,
+                                        content = note.content,
+                                        hasReminder = note.reminderTime != null,
+                                        formattedReminderTime = note.reminderTime?.let { ts ->
+                                            formatTimestamp(ts)
+                                        } ?: ""
+                                    )
+                                },
+                                isSearching = isSearching,
+                                searchQuery = searchQuery,
+                                searchResultCount = if (isSearching) filteredNotes.size else null,
+                                syncStatus = "Last synced: ${getCurrentTime()}",
+                                onAddNote = {
+                                    viewModel.createNote()
+                                    currentNoteId = null
+                                    currentScreen = Screen.EDIT
+                                },
+                                onNoteClick = { noteId ->
+                                    currentNoteId = noteId
+                                    currentScreen = Screen.EDIT
+                                    viewModel.loadNote(noteId)
+                                },
+                                onSearchToggle = {
+                                    isSearching = !isSearching
+                                    if (!isSearching) {
+                                        searchQuery = ""
+                                    }
+                                },
+                                onSearchQueryChange = { query ->
+                                    searchQuery = query
+                                },
+                                onImportNotes = {
+                                    openFilePicker()
+                                },
+                                onBackupToDrive = {
+                                    startBackupFlow()
+                                },
+                                onRestoreFromDrive = {
+                                    startRestoreFlow()
+                                },
+                                lastDeletedNote = lastDeletedNote.value?.let { note ->
+                                    NoteUiModel(
+                                        id = note.id,
+                                        title = note.title,
+                                        content = note.content,
+                                        hasReminder = note.reminderTime != null,
+                                        formattedReminderTime = note.reminderTime?.let { ts -> formatTimestamp(ts) } ?: "",
+                                        reminderRecurring = note.reminderRecurring
+                                    )
+                                },
+                                onUndoDelete = {
+                                    viewModel.undoDelete()
+                                },
+                                onClearDeleteBackup = {
+                                    viewModel.clearDeleteBackup()
+                                }
+                            )
+                        }
+                        Screen.EDIT -> {
+                            val currentNoteState = viewModel.currentNote.collectAsStateWithLifecycle()
+                            val currentNote = currentNoteState.value
+                            val hasAlarmPermissionState = viewModel.hasAlarmPermission.collectAsStateWithLifecycle()
+
+                            NoteEditorScreen(
+                                noteId = currentNoteId,
+                                initialTitle = currentNote?.title ?: "",
+                                initialContent = currentNote?.content ?: "",
+                                initialReminderTime = currentNote?.reminderTime,
+                                initialReminderRecurring = currentNote?.reminderRecurring,
+                                hasAlarmPermission = hasAlarmPermissionState.value,
+                                onOpenPermissionSettings = {
+                                    PermissionHelper.openAppSettings(this@MainActivity)
+                                },
+                                onPermissionRequested = {
+                                    this.requestReminderPermissions()
+                                },
+                                onSave = { title, content, reminderTime, recurring ->
+                                    viewModel.saveNote(title, content, reminderTime, recurring)
+                                },
+                                onDelete = {
+                                    CoroutineScope(Dispatchers.Main).launch {
+                                        currentNoteId?.let { id ->
+                                            viewModel.deleteNote(id)
+                                        }
+                                        currentScreen = Screen.LIST
+                                    }
+                                },
+                                onBack = {
+                                    currentScreen = Screen.LIST
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
-  }
 
-  private fun formatTimestamp(timestamp: Long): String {
-    val date = java.util.Date(timestamp)
-    val format = java.text.SimpleDateFormat("MMM dd, HH:mm", java.util.Locale.getDefault())
-    return format.format(date)
-  }
-
-  private fun getCurrentTime(): String {
-    return java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
-      .format(java.util.Date())
-  }
-
-  // Request reminder permissions (called from NoteEditorScreen)
-  fun requestReminderPermissions() {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-      permissionLauncher.launch(
-        arrayOf(
-          Manifest.permission.SCHEDULE_EXACT_ALARM,
-          Manifest.permission.POST_NOTIFICATIONS
-        )
-      )
-    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-      permissionLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+    private fun startBackupFlow() {
+        if (GoogleDriveAuth.isSignedIn(this)) {
+            val credential = GoogleDriveAuth.createCredential(this)
+            if (credential != null) {
+                pendingViewModel?.backupToDrive(credential)
+            }
+        } else {
+            pendingAction = "backup"
+            val signInIntent = GoogleDriveAuth.getSignInIntent(this)
+            googleSignInLauncher.launch(signInIntent)
+        }
     }
-  }
 
-  // Check and request permissions on first launch
-  private fun requestPermissionsIfNeeded() {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-      permissionLauncher.launch(
-        arrayOf(
-          Manifest.permission.SCHEDULE_EXACT_ALARM,
-          Manifest.permission.POST_NOTIFICATIONS
-        )
-      )
-    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-      permissionLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+    private fun startRestoreFlow() {
+        if (GoogleDriveAuth.isSignedIn(this)) {
+            val credential = GoogleDriveAuth.createCredential(this)
+            if (credential != null) {
+                pendingViewModel?.restoreFromDrive(credential)
+            }
+        } else {
+            pendingAction = "restore"
+            val signInIntent = GoogleDriveAuth.getSignInIntent(this)
+            googleSignInLauncher.launch(signInIntent)
+        }
     }
-  }
+
+    private fun openFilePicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/html", "text/plain"))
+        }
+        importLauncher.launch(intent)
+    }
+
+    private fun performImport(uri: Uri, viewModel: NoteViewModel) {
+        CoroutineScope(Dispatchers.Main).launch {
+            try {
+                contentResolver.openInputStream(uri)?.use { inputStream ->
+                    val parser = NoteImportParser()
+                    val notes = parser.parse(inputStream)
+
+                    if (notes.isEmpty()) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "No valid notes found in import",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        return@launch
+                    }
+
+                    val imported = viewModel.importNotes(notes)
+
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Imported $imported note${if (imported > 1) "s" else ""}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(
+                    this@MainActivity,
+                    "Import failed: ${e.message}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    private fun formatTimestamp(timestamp: Long): String {
+        val date = java.util.Date(timestamp)
+        val format = java.text.SimpleDateFormat("MMM dd, HH:mm", java.util.Locale.getDefault())
+        return format.format(date)
+    }
+
+    private fun getCurrentTime(): String {
+        return java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+            .format(java.util.Date())
+    }
+
+    fun requestReminderPermissions() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            permissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.SCHEDULE_EXACT_ALARM,
+                    Manifest.permission.POST_NOTIFICATIONS
+                )
+            )
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            permissionLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+        }
+    }
+
+    private fun requestPermissionsIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            permissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.SCHEDULE_EXACT_ALARM,
+                    Manifest.permission.POST_NOTIFICATIONS
+                )
+            )
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            permissionLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+        }
+    }
 }

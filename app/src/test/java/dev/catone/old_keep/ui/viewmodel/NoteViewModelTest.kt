@@ -1,6 +1,7 @@
 package dev.catone.old_keep.ui.viewmodel
 
 import android.app.Application
+import dev.catone.old_keep.data.DriveSyncManager
 import dev.catone.old_keep.data.Note
 import dev.catone.old_keep.data.NoteRepository
 import dev.catone.old_keep.services.ReminderScheduler
@@ -26,6 +27,7 @@ class NoteViewModelTest {
     private lateinit var application: Application
     private lateinit var repository: NoteRepository
     private lateinit var reminderScheduler: ReminderScheduler
+ private lateinit var driveSyncManager: DriveSyncManager
     private lateinit var viewModel: NoteViewModel
 
     @Before
@@ -33,7 +35,8 @@ class NoteViewModelTest {
         application = mock()
         repository = mock()
         reminderScheduler = mock()
-        viewModel = NoteViewModel(application, repository, reminderScheduler)
+driveSyncManager = mock()
+        viewModel = NoteViewModel(application, repository, reminderScheduler, driveSyncManager)
         Dispatchers.setMain(StandardTestDispatcher())
     }
 

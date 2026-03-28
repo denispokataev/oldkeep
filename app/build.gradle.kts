@@ -41,6 +41,11 @@ android {
  composeOptions {
  kotlinCompilerExtensionVersion = "1.5.4"
  }
+ packaging {
+ resources {
+ excludes += listOf("META-INF/INDEX.LIST", "META-INF/DEPENDENCIES")
+ }
+ }
 }
 
 dependencies {

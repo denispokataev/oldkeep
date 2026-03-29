@@ -56,11 +56,18 @@ class NoteImportParser {
         for (i in 0 until notesJsonArray.length()) {
             val noteObj = notesJsonArray.getJSONObject(i)
             val title = noteObj.optString("title", "")
-            // Support both "textContent" (Google Takeout) and "text" (other exports)
-            val content = if (noteObj.has("textContent")) {
-                noteObj.optString("textContent", "")
-            } else {
-                noteObj.optString("text", "")
+
+            // Parse content: prioritize listContent, fall back to textContent/text
+            val content = when {
+                noteObj.has("listContent") -> {
+                    parseListContent(noteObj.getJSONArray("listContent"))
+                }
+                noteObj.has("textContent") -> {
+                    noteObj.optString("textContent", "")
+                }
+                else -> {
+                    noteObj.optString("text", "")
+                }
             }
 
             // Skip if both title and content are empty
@@ -198,6 +205,26 @@ class NoteImportParser {
         } catch (e: Exception) {
             return Pair(null, null)
         }
+    }
+
+    /**
+     * Parse listContent from Keep's JSON format.
+     * Each item has "text" (the plain text), "textHtml" (HTML version), and "isChecked" (checkbox state).
+     * Creates a markdown-style list using only the "text" fields.
+     */
+    private fun parseListContent(listArray: JSONArray): String {
+        if (listArray.length() == 0) return ""
+
+        val sb = StringBuilder()
+        for (i in 0 until listArray.length()) {
+            val item = listArray.getJSONObject(i)
+            val text = item.optString("text", "").trim()
+            if (text.isNotEmpty()) {
+                // Add markdown list item with hyphen
+                sb.append("- ").append(text).append("\n")
+            }
+        }
+        return sb.toString().trimEnd() // Remove trailing newline
     }
 
     /**

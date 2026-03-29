@@ -230,6 +230,161 @@ class NoteImportParserTest {
     }
 
     @Test
+    fun parseJson_withListContent_createsMarkdownList() = runBlocking {
+        // Given JSON with listContent (like from Google Keep)
+        val json = """
+            {
+              "notes": [
+                {
+                  "title": "My List",
+                  "listContent": [
+                    {"text": "Item 1", "textHtml": "<p>Item 1</p>", "isChecked": false},
+                    {"text": "Item 2", "textHtml": "<p>Item 2</p>", "isChecked": true},
+                    {"text": "Item 3", "textHtml": "<p>Item 3</p>", "isChecked": false}
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        val inputStream = ByteArrayInputStream(json.toByteArray())
+
+        // When parsing
+        val notes = parser.parseJson(inputStream)
+
+        // Then should create markdown-style list from text fields only
+        assertEquals(1, notes.size)
+        val note = notes[0]
+        assertEquals("My List", note.title)
+        assertEquals("- Item 1\n- Item 2\n- Item 3", note.content)
+    }
+
+    @Test
+    fun parseJson_withListContent_ignoresTextHtmlAndIsChecked() = runBlocking {
+        // Given JSON with listContent containing various textHtml and isChecked values
+        val json = """
+            {
+              "notes": [
+                {
+                  "title": "Test",
+                  "listContent": [
+                    {"text": "Plain text", "textHtml": "<p><b>Bold</b></p>", "isChecked": false},
+                    {"text": "Another item", "textHtml": "<p><i>Italic</i></p>", "isChecked": true}
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        val inputStream = ByteArrayInputStream(json.toByteArray())
+
+        // When parsing
+        val notes = parser.parseJson(inputStream)
+
+        // Then should only use text fields, not textHtml or isChecked
+        assertEquals(1, notes.size)
+        val note = notes[0]
+        assertEquals("- Plain text\n- Another item", note.content)
+    }
+
+    @Test
+    fun parseJson_withEmptyListContent_skipsNote() = runBlocking {
+        // Given JSON with listContent but all items have empty text
+        val json = """
+            {
+              "notes": [
+                {
+                  "title": "",
+                  "listContent": [
+                    {"text": "", "textHtml": "<p></p>", "isChecked": false},
+                    {"text": "   ", "textHtml": "<p> </p>", "isChecked": true}
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        val inputStream = ByteArrayInputStream(json.toByteArray())
+
+        // When parsing
+        val notes = parser.parseJson(inputStream)
+
+        // Then should skip note (no visible content)
+        assertEquals(0, notes.size)
+    }
+
+    @Test
+    fun parseJson_withListContentAndTitle_usesBoth() = runBlocking {
+        // Given JSON with both title and listContent
+        val json = """
+            {
+              "notes": [
+                {
+                  "title": "Shopping List",
+                  "listContent": [
+                    {"text": "Milk", "textHtml": "<p>Milk</p>", "isChecked": false},
+                    {"text": "Eggs", "textHtml": "<p>Eggs</p>", "isChecked": false},
+                    {"text": "Bread", "textHtml": "<p>Bread</p>", "isChecked": true}
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        val inputStream = ByteArrayInputStream(json.toByteArray())
+
+        // When parsing
+        val notes = parser.parseJson(inputStream)
+
+        // Then should preserve title and create markdown list content
+        assertEquals(1, notes.size)
+        val note = notes[0]
+        assertEquals("Shopping List", note.title)
+        assertEquals("- Milk\n- Eggs\n- Bread", note.content)
+    }
+
+    @Test
+    fun parseJson_withListContentTakesPriorityOverTextContent() = runBlocking {
+        // Given JSON with both listContent and textContent (listContent should take priority)
+        val json = """
+            {
+              "notes": [
+                {
+                  "title": "Mixed",
+                  "textContent": "This is plain text that should be ignored",
+                  "listContent": [
+                    {"text": "List item 1", "textHtml": "<p>List item 1</p>", "isChecked": false}
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        val inputStream = ByteArrayInputStream(json.toByteArray())
+
+        // When parsing
+        val notes = parser.parseJson(inputStream)
+
+        // Then should use listContent, not textContent
+        assertEquals(1, notes.size)
+        val note = notes[0]
+        assertEquals("- List item 1", note.content)
+    }
+
+    @Test
+    fun parseZip_withListContentNotes() = runBlocking {
+        // Given a ZIP containing a JSON file with listContent
+        val json = """{"notes": [{"title": "List From Zip", "listContent": [{"text": "Alpha", "textHtml": "<p>Alpha</p>", "isChecked": false}, {"text": "Beta", "textHtml": "<p>Beta</p>", "isChecked": true}]}]}"""
+        val zipBytes = createZipFile(mapOf("takeout/Keep/listnote.json" to json))
+
+        val inputStream = ByteArrayInputStream(zipBytes)
+
+        // When parsing
+        val notes = parser.parse(inputStream)
+
+        // Then should correctly parse listContent from ZIP
+        assertEquals(1, notes.size)
+        val note = notes[0]
+        assertEquals("List From Zip", note.title)
+        assertEquals("- Alpha\n- Beta", note.content)
+    }
+
+    @Test
     fun parseZip_withSingleJsonFile() = runBlocking {
         // Given a ZIP containing one JSON file with a note
         val jsonContent = """{"notes": [{"title": "ZIP Note", "text": "From ZIP", "reminder": {"trigger_time": "2024-01-15T10:30:00.000Z", "recurrence": "RRULE:FREQ=DAILY;INTERVAL=1"}}]}"""

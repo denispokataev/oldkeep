@@ -70,7 +70,7 @@ class NoteImportParser {
 
             // Parse timestamps (microseconds since epoch)
             val createdAtUsec = noteObj.optLong("createdTimestampUsec", 0)
-            val updatedAtUsec = noteObj.optLong("updatedTimestampUsec", System.currentTimeMillis() * 1000)
+            val updatedAtUsec = noteObj.optLong("userEditedTimestampUsec", System.currentTimeMillis() * 1000)
 
             // Convert microseconds to milliseconds
             val createdAt = if (createdAtUsec > 0) createdAtUsec / 1000 else System.currentTimeMillis()
@@ -307,13 +307,16 @@ class NoteImportParser {
                 }
             }
 
+            // Filter out HTML entries that have corresponding JSON (JSON takes priority)
+            val htmlToParse = htmlEntries.filterKeys { !jsonEntries.containsKey(it) }
+
             // Second pass: parse JSON entries first (they take priority)
             for ((_, data) in jsonEntries) {
                 notes.addAll(parseJson(data.inputStream()))
             }
 
             // Then parse HTML entries that don't have corresponding JSON
-            for ((_, data) in htmlEntries) {
+            for ((_, data) in htmlToParse) {
                 notes.addAll(parseHtml(data.inputStream()))
             }
 

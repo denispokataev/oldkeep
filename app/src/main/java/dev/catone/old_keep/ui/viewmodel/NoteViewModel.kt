@@ -209,33 +209,48 @@ class NoteViewModel @Inject constructor(
              var updated = 0
              var skipped = 0
 
-             notes.forEach { backupNote ->
-                 val existing = repository.getNoteById(backupNote.id)
-                 when {
-                     existing == null -> {
-                         repository.insertNote(backupNote)
-                         inserted++
-                         // Schedule reminder if note has one
-                         if (backupNote.reminderTime != null) {
-                             reminderScheduler.schedule(backupNote.id, backupNote.reminderTime)
-                         }
-                     }
-                     backupNote.updatedAt > existing.updatedAt -> {
-                         repository.updateNote(backupNote)
-                         updated++
-                         // Cancel old reminder if existed, then schedule new one if present
-                         if (existing.reminderTime != null) {
-                             reminderScheduler.cancel(existing.id)
-                         }
-                         if (backupNote.reminderTime != null) {
-                             reminderScheduler.schedule(backupNote.id, backupNote.reminderTime)
-                         }
-                     }
-                     else -> {
-                         skipped++
-                     }
-                 }
-             }
+            notes.forEach { backupNote ->
+                val existing = repository.getNoteById(backupNote.id)
+                when {
+                    existing == null -> {
+                        repository.insertNote(backupNote)
+                        inserted++
+                        // Schedule reminder if note has one, but only if it's in the future
+                        // or recurring (which will be advanced to next occurrence)
+                        backupNote.reminderTime?.let { reminderTime ->
+                            val nextValidTime = reminderScheduler.getNextValidReminderTime(
+                                reminderTime,
+                                backupNote.reminderRecurrenceUnit,
+                                backupNote.reminderRecurrenceInterval
+                            )
+                            if (nextValidTime != null) {
+                                reminderScheduler.schedule(backupNote.id, nextValidTime)
+                            }
+                        }
+                    }
+                    backupNote.updatedAt > existing.updatedAt -> {
+                        repository.updateNote(backupNote)
+                        updated++
+                        // Cancel old reminder if existed, then schedule new one if present
+                        if (existing.reminderTime != null) {
+                            reminderScheduler.cancel(existing.id)
+                        }
+                        backupNote.reminderTime?.let { reminderTime ->
+                            val nextValidTime = reminderScheduler.getNextValidReminderTime(
+                                reminderTime,
+                                backupNote.reminderRecurrenceUnit,
+                                backupNote.reminderRecurrenceInterval
+                            )
+                            if (nextValidTime != null) {
+                                reminderScheduler.schedule(backupNote.id, nextValidTime)
+                            }
+                        }
+                    }
+                    else -> {
+                        skipped++
+                    }
+                }
+            }
 
              Result.success(RestoreResult(notes, inserted, updated, skipped))
          } else {

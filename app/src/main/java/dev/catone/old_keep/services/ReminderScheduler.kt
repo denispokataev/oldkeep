@@ -203,6 +203,70 @@ class ReminderScheduler @Inject constructor(@ApplicationContext private val cont
   }
 
   /**
+   * Calculate the next valid reminder time during restore.
+   * For past reminders:
+   *   - If recurring: return next future occurrence
+   *   - If not recurring: return null (skip scheduling)
+   * For future reminders: return as-is
+   */
+  fun getNextValidReminderTime(
+    reminderTime: Long,
+    recurrenceUnit: String?,
+    recurrenceInterval: Int? = 1
+  ): Long? {
+    val now = System.currentTimeMillis()
+
+    // If reminder is in the future, keep it as-is
+    if (reminderTime > now) {
+      return reminderTime
+    }
+
+    // If reminder is in the past and NOT recurring, skip it
+    if (recurrenceUnit == null) {
+      return null
+    }
+
+    // If reminder is in the past AND recurring, calculate next future occurrence
+    return calculateNextRecurringAfterDate(reminderTime, recurrenceUnit, recurrenceInterval ?: 1, now)
+  }
+
+  /**
+   * Calculate the next occurrence after a given date, ensuring it's in the future.
+   * This is similar to calculateNextRecurringFromCurrentTime but starts from
+   * the original reminder date and advances until we pass the reference date.
+   */
+  private fun calculateNextRecurringAfterDate(
+    originalTimeMillis: Long,
+    recurrenceUnit: String,
+    recurrenceInterval: Int,
+    afterDate: Long
+  ): Long {
+    // Get the time component (hour, minute, second) from the original reminder
+    val originalCalendar = Calendar.getInstance().apply {
+      timeInMillis = originalTimeMillis
+    }
+    val hour = originalCalendar.get(Calendar.HOUR_OF_DAY)
+    val minute = originalCalendar.get(Calendar.MINUTE)
+    val second = originalCalendar.get(Calendar.SECOND)
+
+    // Start from the original reminder date and advance until we're past the reference date
+    val calendar = Calendar.getInstance().apply {
+      timeInMillis = originalTimeMillis
+      set(Calendar.HOUR_OF_DAY, hour)
+      set(Calendar.MINUTE, minute)
+      set(Calendar.SECOND, second)
+      set(Calendar.MILLISECOND, 0)
+
+      // Keep adding the recurrence interval until we're past the reference date
+      while (timeInMillis <= afterDate) {
+        add(getCalendarUnit(recurrenceUnit), recurrenceInterval)
+      }
+    }
+
+    return calendar.timeInMillis
+  }
+
+  /**
    * Schedule a reminder using WorkManager as fallback when exact alarm permission is denied.
    * Uses approximate timing with minimum delay.
    * @param noteId The note ID to include in the alarm intent

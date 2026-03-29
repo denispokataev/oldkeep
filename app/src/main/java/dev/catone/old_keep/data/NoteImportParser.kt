@@ -451,14 +451,14 @@ class NoteImportParser {
                     val taskItem = taskItems.getJSONObject(j)
 
                     // Skip if visibility is PAST_HIDDEN
-                    val visibility = taskItem.optString("visibility", "")
-                    if (visibility == "PAST_HIDDEN") {
-                        Log.d(TAG, "parseTasksJson: Skipping task instance with PAST_HIDDEN visibility")
-                        continue
-                    }
+                    // val visibility = taskItem.optString("visibility", "")
+                    // if (visibility == "PAST_HIDDEN") {
+                    //     Log.d(TAG, "parseTasksJson: Skipping task instance with PAST_HIDDEN visibility")
+                    //     continue
+                    // }
 
                     // Get task_recurrence_id (links to recurrence's external_reference_task_id)
-                    val taskRecurrenceId = taskItem.optString("task_recurrence_id", "")
+                    val taskRecurrenceId = taskItem.optString("id", "") // taskItem.optString("task_recurrence_id", "")
                     if (taskRecurrenceId.isEmpty()) {
                         continue
                     }

@@ -1,6 +1,7 @@
 package dev.catone.old_keep.ui.screens
 
 import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -9,6 +10,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
@@ -20,6 +22,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -197,19 +200,36 @@ fun NoteListScreen(
                                     state = reorderableState,
                                     key = note.id
                                 ) {
-                                    val dragModifier = if (!isSearching) {
-                                        Modifier.draggableHandle(
-                                            onDragStarted = {},
-                                            onDragStopped = {}
+                                    val interactionSource = remember { MutableInteractionSource() }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        NoteCard(
+                                            note = noteUiModel,
+                                            onClick = { onNoteClick(note.id) },
+                                            modifier = Modifier.weight(1f),
+                                            interactionSource = interactionSource
                                         )
-                                    } else {
-                                        Modifier
+                                        if (!isSearching) {
+                                            IconButton(
+                                                onClick = {},
+                                                modifier = Modifier
+                                                    .longPressDraggableHandle(
+                                                        onDragStarted = {},
+                                                        onDragStopped = {}
+                                                    )
+                                                    .clearAndSetSemantics { },
+                                                interactionSource = interactionSource
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.DragHandle,
+                                                    contentDescription = "Reorder note"
+                                                )
+                                            }
+                                        }
                                     }
-                                    NoteCard(
-                                        note = noteUiModel,
-                                        onClick = { onNoteClick(note.id) },
-                                        modifier = dragModifier
-                                    )
                                 }
                             }
                         }
@@ -332,13 +352,15 @@ private fun EmptyState(onAddNote: () -> Unit) {
 private fun NoteCard(
     note: NoteUiModel,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    interactionSource: MutableInteractionSource? = null
 ) {
     Card(
         modifier = modifier
             .fillMaxWidth()
             .padding(8.dp),
-        onClick = onClick
+        onClick = onClick,
+        interactionSource = interactionSource
     ) {
         Column(
             modifier = Modifier.padding(16.dp)

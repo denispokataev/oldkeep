@@ -82,6 +82,9 @@ dependencies {
  // HTML parsing for Keep import
  implementation("org.jsoup:jsoup:1.17.2")
 
+ // Reorderable notes
+ implementation("sh.calvin.reorderable:reorderable:3.0.0")
+
  // Testing
  testImplementation("junit:junit:4.13.2")
  testImplementation("org.mockito:mockito-core:5.8.0")

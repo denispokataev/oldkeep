@@ -97,7 +97,8 @@ class NoteViewModel @Inject constructor(
  
             reminderRecurrenceInterval = reminderRecurrenceInterval,
             reminderRecurrenceUnit = reminderRecurrenceUnit,
- updatedAt = System.currentTimeMillis()
+ updatedAt = System.currentTimeMillis(),
+            position = current?.position?.takeIf { it > 0 } ?: (repository.getMaxPosition()?.plus(1) ?: 1),
  ) ?: return@launch
 
  repository.insertNote(note)
@@ -251,4 +252,24 @@ class NoteViewModel @Inject constructor(
      val updated: Int,
      val skipped: Int
  )
+    fun reorderNotes(orderedNotes: List<Note>) {
+        viewModelScope.launch {
+            val updatedNotes = orderedNotes.mapIndexed { index, note ->
+                note.copy(position = orderedNotes.size - index)
+            }
+            repository.updateNotes(updatedNotes)
+        }
+    }
+    init {
+        viewModelScope.launch {
+            val all = repository.allNotes.first()
+            if (all.isNotEmpty() && all.all { it.position == 0 }) {
+                val sorted = all.sortedByDescending { it.updatedAt }
+                val withPositions = sorted.mapIndexed { index, note ->
+                    note.copy(position = sorted.size - index)
+                }
+                repository.updateNotes(withPositions)
+            }
+        }
+    }
 }

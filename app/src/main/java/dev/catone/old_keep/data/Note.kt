@@ -19,5 +19,6 @@ data class Note(
     val reminderRecurrenceInterval: Int? = null, // Interval value for custom recurrence (e.g., 1, 2, 3...)
     val reminderRecurrenceUnit: String? = null, // "day", "week", "month" - unit for custom recurrence
     val color: String? = null,
-    val archived: Boolean = false
+    val archived: Boolean = false,
+    val position: Int = 0 // Manual ordering: higher value = higher position (top), lower = bottom
 )

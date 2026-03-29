@@ -37,4 +37,10 @@ class NoteRepository @Inject constructor(
     suspend fun getMostRecentNote(): Note? = noteDao.getMostRecent()
 
     fun searchNotes(query: String): Flow<List<Note>> = noteDao.searchByQuery(query)
+
+    suspend fun getMaxPosition(): Int? = noteDao.getMaxPosition()
+
+    suspend fun updateNotes(notes: List<Note>) {
+        noteDao.updateNotes(notes)
+    }
 }

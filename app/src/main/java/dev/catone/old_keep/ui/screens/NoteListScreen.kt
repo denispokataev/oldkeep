@@ -1,9 +1,12 @@
 package dev.catone.old_keep.ui.screens
 
+import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Search
@@ -20,6 +23,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyGridState
+import dev.catone.old_keep.data.Note
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * UI model for displaying note data in the list.
@@ -34,13 +43,19 @@ data class NoteUiModel(
     val reminderRecurrenceUnit: String? = null
 )
 
+private fun formatTimestamp(timestamp: Long): String {
+    val date = Date(timestamp)
+    val format = SimpleDateFormat("MMM dd, HH:mm", Locale.getDefault())
+    return format.format(date)
+}
+
 /**
  * Note List Screen - Main screen showing all notes in a sticky grid.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NoteListScreen(
-    notes: List<NoteUiModel> = emptyList(),
+    notes: List<Note>,
     isSearching: Boolean = false,
     searchQuery: String = "",
     searchResultCount: Int? = null,
@@ -49,6 +64,7 @@ fun NoteListScreen(
     onNoteClick: (String) -> Unit = {},
     onAddNote: () -> Unit = {},
     onImportNotes: () -> Unit = {},
+    onNotesReordered: (List<Note>) -> Unit = {},
     lastDeletedNote: NoteUiModel? = null,
     onUndoDelete: () -> Unit = {},
     onClearDeleteBackup: () -> Unit = {},
@@ -58,6 +74,19 @@ fun NoteListScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+
+    // Reorderable state
+    val notesState = remember { mutableStateListOf<Note>() }
+    LaunchedEffect(notes) {
+        notesState.clear()
+        notesState.addAll(notes)
+    }
+    val lazyGridState = rememberLazyGridState()
+    val reorderableState = rememberReorderableLazyGridState(lazyGridState) { from, to ->
+        val item = notesState.removeAt(from.index)
+        notesState.add(to.index, item)
+        onNotesReordered(notesState.toList())
+    }
 
     LaunchedEffect(lastDeletedNote) {
         lastDeletedNote?.let { note ->
@@ -151,13 +180,37 @@ fun NoteListScreen(
                     } else {
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(minSize = 200.dp),
+                            state = lazyGridState,
                             contentPadding = PaddingValues(8.dp)
                         ) {
-                            items(notes, key = { it.id }) { note ->
-                                NoteCard(
-                                    note = note,
-                                    onClick = { onNoteClick(note.id) }
+                            items(notesState, key = { it.id }) { note ->
+                                val noteUiModel = NoteUiModel(
+                                    id = note.id,
+                                    title = note.title,
+                                    content = note.content,
+                                    hasReminder = note.reminderTime != null,
+                                    formattedReminderTime = note.reminderTime?.let { formatTimestamp(it) } ?: "",
+                                    reminderRecurrenceInterval = note.reminderRecurrenceInterval,
+                                    reminderRecurrenceUnit = note.reminderRecurrenceUnit
                                 )
+                                ReorderableItem(
+                                    state = reorderableState,
+                                    key = note.id
+                                ) {
+                                    val dragModifier = if (!isSearching) {
+                                        Modifier.draggableHandle(
+                                            onDragStarted = {},
+                                            onDragStopped = {}
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                    NoteCard(
+                                        note = noteUiModel,
+                                        onClick = { onNoteClick(note.id) },
+                                        modifier = dragModifier
+                                    )
+                                }
                             }
                         }
                     }
@@ -278,10 +331,11 @@ private fun EmptyState(onAddNote: () -> Unit) {
 @Composable
 private fun NoteCard(
     note: NoteUiModel,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Card(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(8.dp),
         onClick = onClick

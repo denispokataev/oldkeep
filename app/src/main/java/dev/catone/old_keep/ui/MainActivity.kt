@@ -158,19 +158,7 @@ class MainActivity : ComponentActivity() {
                             }
 
                             NoteListScreen(
-                                notes = filteredNotes.map { note ->
-                                    NoteUiModel(
-                                        id = note.id,
-                                        title = note.title,
-                                        content = note.content,
-                                        hasReminder = note.reminderTime != null,
-                                        formattedReminderTime = note.reminderTime?.let { ts ->
-                                            formatTimestamp(ts)
-                                        } ?: "",
-                                        reminderRecurrenceInterval = note.reminderRecurrenceInterval,
-reminderRecurrenceUnit = note.reminderRecurrenceUnit
-                                    )
-                                },
+                                notes = filteredNotes,
                                 isSearching = isSearching,
                                 searchQuery = searchQuery,
                                 searchResultCount = if (isSearching) filteredNotes.size else null,
@@ -183,6 +171,9 @@ reminderRecurrenceUnit = note.reminderRecurrenceUnit
                                     currentNoteId = noteId
                                     currentScreen = Screen.EDIT
                                     viewModel.loadNote(noteId)
+                                },
+                                onNotesReordered = { reorderedNotes ->
+                                    viewModel.reorderNotes(reorderedNotes)
                                 },
                                 onSearchToggle = {
                                     isSearching = !isSearching

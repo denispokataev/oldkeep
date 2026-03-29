@@ -662,6 +662,57 @@ class NoteImportParserTest {
         return baos.toByteArray()
     }
 
+    @Test
+    fun parseZip_withTaskItemOverridesRecurrenceDate() = runBlocking {
+        // Given: a Keep note with a task ID, and a Tasks.json that has both a recurrence (with first_instance_date)
+        // and a task item (with scheduled_time.start that differs from the recurrence date)
+        val rawTaskId = "abc"
+        val encodedTaskId = "YWJj"
+        // Recurrence date: 2024-01-15T10:00:00Z
+        val recurrenceDate = "2024-01-15T10:00:00.000Z"
+        val recurrenceTimestamp = 1705312800000L
+        // Task item date: 2024-02-20T09:30:00Z
+        val taskItemDate = "2024-02-20T09:30:00.000Z"
+        val taskItemTimestamp = 1708421400000L
+
+        val keepJson = """{"notes": [{"title": "Task Note", "textContent": "Content", "tasks": [{"id": "$rawTaskId"}]}]}"""
+        val tasksJson = """{
+            "kind": "tasks#taskLists",
+            "items": [{
+                "recurrences": [{
+                    "external_reference_task_id": "$encodedTaskId",
+                    "schedule": {
+                        "first_instance_date": "$recurrenceDate",
+                        "interval": { "daily": {}, "interval_multiplier": 1 },
+                        "time_zone": "UTC"
+                    }
+                }],
+                "items": [{
+                    "task_recurrence_id": "$encodedTaskId",
+                    "scheduled_time": [{ "start": "$taskItemDate", "current": true }],
+                    "visibility": "VISIBLE"
+                }]
+            }]
+        }"""
+
+        val zipBytes = createZipFile(mapOf(
+            "Takeout/Keep/note.json" to keepJson,
+            "Takeout/Tasks/Tasks.json" to tasksJson
+        ))
+        val inputStream = ByteArrayInputStream(zipBytes)
+
+        // When: parsing
+        val notes = parser.parse(inputStream)
+
+        // Then: should have one note with reminder time set from task item, not recurrence's first_instance_date
+        assertEquals(1, notes.size)
+        val note = notes[0]
+        assertEquals("Task Note", note.title)
+        assertEquals(taskItemTimestamp, note.reminderTime)
+        assertEquals("day", note.reminderRecurrenceUnit)
+        assertEquals(1, note.reminderRecurrenceInterval)
+    }
+
 //--------------------------------------------------
 // Uncomment if you have a real takeout in your
 // src/test/resources/test_data/takeout-4.zip

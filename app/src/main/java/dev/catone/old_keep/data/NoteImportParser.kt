@@ -379,7 +379,16 @@ class NoteImportParser {
     /**
      * Parse the Tasks.json from Google Takeout and build a map of recurrence schedules.
      * Key: external_reference_task_id (string)
-     * Value: RecurrenceSchedule
+     * Value: RecurrenceSchedule (with actual reminder time from task items)
+     *
+     * The actual reminder date for a recurring task instance is found in the items[].items[] array,
+     * not in the recurrence's schedule.first_instance_date.
+     *
+     * Steps:
+     * 1. Build recurrence map from recurrences (interval info)
+     * 2. Process items[].items[] to get actual scheduled_time.start for each task instance
+     * 3. Update recurrenceMap's firstInstanceDate with the actual scheduled time
+     *    (skip items with visibility = "PAST_HIDDEN")
      */
     private fun parseTasksJson(data: ByteArray): Map<String, RecurrenceSchedule> {
         val recurrenceMap = mutableMapOf<String, RecurrenceSchedule>()
@@ -390,22 +399,18 @@ class NoteImportParser {
 
             Log.d(TAG, "parseTasksJson: Found ${items.length()} task list items")
 
+            // Step 1: Build initial recurrence map from recurrence definitions
             for (i in 0 until items.length()) {
                 val item = items.getJSONObject(i)
                 val recurrences = item.optJSONArray("recurrences") ?: continue
-
-                Log.d(TAG, "parseTasksJson: Item $i has ${recurrences.length()} recurrences")
 
                 for (j in 0 until recurrences.length()) {
                     val recurrence = recurrences.getJSONObject(j)
                     val externalId = if (recurrence.has("external_reference_task_id")) recurrence.getString("external_reference_task_id") else continue
                     val scheduleObj = recurrence.optJSONObject("schedule") ?: continue
 
-                    val firstInstanceDateStr = scheduleObj.optString("first_instance_date", "") ?: continue
-                    val firstInstanceDate = parseIso8601Timestamp(firstInstanceDateStr) ?: continue
-
+                    // Parse interval info from schedule
                     val intervalObj = scheduleObj.optJSONObject("interval") ?: continue
-                    // Determine unit: one of "daily", "weekly", "monthly" will be present as a key with empty object
                     val unit = when {
                         intervalObj.has("daily") -> "day"
                         intervalObj.has("weekly") -> "week"
@@ -415,7 +420,15 @@ class NoteImportParser {
 
                     val intervalMultiplier = intervalObj.optInt("interval_multiplier", 1)
 
-                    Log.d(TAG, "parseTasksJson: Adding recurrence mapping: externalId=$externalId -> date=$firstInstanceDate, interval=$intervalMultiplier, unit=$unit")
+                    // Parse first_instance_date from recurrence schedule as initial value (may be overwritten later)
+                    val firstInstanceDateStr = scheduleObj.optString("first_instance_date", "")
+                    val firstInstanceDate = if (firstInstanceDateStr.isNotEmpty()) {
+                        parseIso8601Timestamp(firstInstanceDateStr) ?: 0L
+                    } else {
+                        0L
+                    }
+
+                    Log.d(TAG, "parseTasksJson: Stored recurrence: externalId=$externalId -> initialDate=$firstInstanceDate, interval=$intervalMultiplier, unit=$unit")
                     recurrenceMap[externalId] = RecurrenceSchedule(
                         firstInstanceDate = firstInstanceDate,
                         intervalMultiplier = intervalMultiplier,
@@ -424,7 +437,66 @@ class NoteImportParser {
                 }
             }
 
+            Log.d(TAG, "parseTasksJson: Recurrence map initialized with ${recurrenceMap.size} entries")
+
+            // Step 2: Process items[].items[] to get actual reminder dates
+            var taskItemsProcessed = 0
+            var taskItemsUpdated = 0
+            for (i in 0 until items.length()) {
+                val item = items.getJSONObject(i)
+                val taskItems = item.optJSONArray("items") ?: continue
+
+                for (j in 0 until taskItems.length()) {
+                    taskItemsProcessed++
+                    val taskItem = taskItems.getJSONObject(j)
+
+                    // Skip if visibility is PAST_HIDDEN
+                    val visibility = taskItem.optString("visibility", "")
+                    if (visibility == "PAST_HIDDEN") {
+                        Log.d(TAG, "parseTasksJson: Skipping task instance with PAST_HIDDEN visibility")
+                        continue
+                    }
+
+                    // Get task_recurrence_id (links to recurrence's external_reference_task_id)
+                    val taskRecurrenceId = taskItem.optString("task_recurrence_id", "")
+                    if (taskRecurrenceId.isEmpty()) {
+                        continue
+                    }
+
+                    // Get scheduled_time[0].start
+                    val scheduledTimeArray = taskItem.optJSONArray("scheduled_time")
+                    if (scheduledTimeArray == null || scheduledTimeArray.length() == 0) {
+                        Log.d(TAG, "parseTasksJson: Task instance $taskRecurrenceId has no scheduled_time")
+                        continue
+                    }
+
+                    val scheduledTimeObj = scheduledTimeArray.getJSONObject(0)
+                    val startTimeStr = scheduledTimeObj.optString("start", "")
+                    if (startTimeStr.isEmpty()) {
+                        continue
+                    }
+
+                    val startTime = parseIso8601Timestamp(startTimeStr)
+                    if (startTime == null) {
+                        Log.w(TAG, "parseTasksJson: Failed to parse scheduled start time: $startTimeStr")
+                        continue
+                    }
+
+                    // Update recurrence map entry if it exists
+                    recurrenceMap[taskRecurrenceId]?.let { existing ->
+                        recurrenceMap[taskRecurrenceId] = existing.copy(firstInstanceDate = startTime)
+                        taskItemsUpdated++
+                        Log.d(TAG, "parseTasksJson: Updated $taskRecurrenceId -> reminderTime=$startTime")
+                    } ?: run {
+                        // No recurrence info - skip (could be one-off task not linked to a recurrence)
+                        Log.d(TAG, "parseTasksJson: Task $taskRecurrenceId has scheduled time but no recurrence definition (skipping)")
+                    }
+                }
+            }
+
+            Log.d(TAG, "parseTasksJson: Processed $taskItemsProcessed task instances, updated $taskItemsUpdated recurrence entries")
             Log.d(TAG, "parseTasksJson: Final recurrence map has ${recurrenceMap.size} entries")
+
         } catch (e: Exception) {
             Log.e(TAG, "parseTasksJson: Exception parsing Tasks.json", e)
             // Return empty map on any error

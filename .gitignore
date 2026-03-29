@@ -20,3 +20,6 @@ handoff.md
 .gradle/
 app/build/
 gradle/wrapper/
+
+client_secret*
+*.jks

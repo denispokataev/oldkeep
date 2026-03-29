@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.mutableStateOf
@@ -24,9 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
-import com.google.android.gms.auth.api.signin.GoogleSignIn
-import com.google.api.client.googleapis.extensions.android.gms.auth.GoogleAccountCredential
-import dev.catone.old_keep.data.GoogleDriveAuth
+import dev.catone.old_keep.data.BackupManager
 import dev.catone.old_keep.data.NoteImportParser
 import dev.catone.old_keep.utils.PermissionHelper
 import dev.catone.old_keep.ui.screens.NoteEditorScreen
@@ -62,12 +61,9 @@ class MainActivity : ComponentActivity() {
     // Permission request launcher
     private lateinit var permissionLauncher: ActivityResultLauncher<Array<String>>
 
-    // Google Sign-In launcher for Drive backup/restore
-    private lateinit var googleSignInLauncher: ActivityResultLauncher<Intent>
-    private var pendingCredential: GoogleAccountCredential? = null
-
-    // Action to perform after sign-in (backup or restore)
-    private var pendingAction: String? = null
+    // Local backup/restore launchers
+    private lateinit var backupLauncher: ActivityResultLauncher<Intent>
+    private lateinit var restoreLauncher: ActivityResultLauncher<Intent>
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -79,36 +75,43 @@ class MainActivity : ComponentActivity() {
             pendingViewModel?.checkAlarmPermission()
         }
 
-        // Google Sign-In launcher
-        googleSignInLauncher = registerForActivityResult(
+        // Backup launcher (create file)
+        backupLauncher = registerForActivityResult(
             ActivityResultContracts.StartActivityForResult()
         ) { result ->
             if (result.resultCode == Activity.RESULT_OK) {
-                val account = GoogleSignIn.getLastSignedInAccount(this)
-                account?.let {
-                    val credential = GoogleDriveAuth.createCredential(this)
-                    if (credential != null) {
-                        pendingCredential = credential
-                        when (pendingAction) {
-                            "backup" -> {
-                                pendingViewModel?.backupToDrive(credential)
-                                Toast.makeText(this, "Backing up to Drive...", Toast.LENGTH_SHORT).show()
+                result.data?.data?.let { uri ->
+                    lifecycleScope.launch {
+                        pendingViewModel?.backupToLocalFile(uri)?.fold(
+                            onSuccess = { message ->
+                                Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
+                            },
+                            onFailure = { error ->
+                                Toast.makeText(this@MainActivity, "Backup failed: ${error.message}", Toast.LENGTH_LONG).show()
                             }
-                            "restore" -> {
-                                pendingViewModel?.restoreFromDrive(credential)
-                                Toast.makeText(this, "Restoring from Drive...", Toast.LENGTH_SHORT).show()
-                            }
-                            "setup" -> {
-                                Toast.makeText(this, "Google Drive connected", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                        pendingAction = null
-                    } else {
-                        Toast.makeText(this, "Failed to get Drive credential", Toast.LENGTH_SHORT).show()
+                        )
                     }
                 }
-            } else {
-                Toast.makeText(this, "Sign in cancelled", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        // Restore launcher (open file)
+        restoreLauncher = registerForActivityResult(
+            ActivityResultContracts.StartActivityForResult()
+        ) { result ->
+            if (result.resultCode == Activity.RESULT_OK) {
+                result.data?.data?.let { uri ->
+                    lifecycleScope.launch {
+                        pendingViewModel?.restoreFromLocalFile(uri)?.fold(
+                            onSuccess = { notes ->
+                                Toast.makeText(this@MainActivity, "Restored ${notes.size} note(s)", Toast.LENGTH_LONG).show()
+                            },
+                            onFailure = { error ->
+                                Toast.makeText(this@MainActivity, "Restore failed: ${error.message}", Toast.LENGTH_LONG).show()
+                            }
+                        )
+                    }
+                }
             }
         }
 
@@ -169,7 +172,6 @@ reminderRecurrenceUnit = note.reminderRecurrenceUnit
                                 isSearching = isSearching,
                                 searchQuery = searchQuery,
                                 searchResultCount = if (isSearching) filteredNotes.size else null,
-                                syncStatus = "Last synced: ${getCurrentTime()}",
                                 onAddNote = {
                                     viewModel.createNote()
                                     currentNoteId = null
@@ -192,14 +194,11 @@ reminderRecurrenceUnit = note.reminderRecurrenceUnit
                                 onImportNotes = {
                                     openFilePicker()
                                 },
-                                onBackupToDrive = {
-                                    startBackupFlow()
+                                onBackupToLocalFile = {
+                                    openBackupFilePicker()
                                 },
-                                onRestoreFromDrive = {
-                                    startRestoreFlow()
-                                },
-                                onGoogleDriveSetup = {
-                                    onGoogleDriveSetup()
+                                onRestoreFromLocalFile = {
+                                    openRestoreFilePicker()
                                 },
                                 lastDeletedNote = lastDeletedNote.value?.let { note ->
                                     NoteUiModel(
@@ -262,42 +261,6 @@ reminderRecurrenceUnit = note.reminderRecurrenceUnit,
         }
     }
 
-    private fun startBackupFlow() {
-        if (GoogleDriveAuth.isSignedIn(this)) {
-            val credential = GoogleDriveAuth.createCredential(this)
-            if (credential != null) {
-                pendingViewModel?.backupToDrive(credential)
-            }
-        } else {
-            pendingAction = "backup"
-            val signInIntent = GoogleDriveAuth.getSignInIntent(this)
-            googleSignInLauncher.launch(signInIntent)
-        }
-    }
-
-    private fun startRestoreFlow() {
-        if (GoogleDriveAuth.isSignedIn(this)) {
-            val credential = GoogleDriveAuth.createCredential(this)
-            if (credential != null) {
-                pendingViewModel?.restoreFromDrive(credential)
-            }
-        } else {
-            pendingAction = "restore"
-            val signInIntent = GoogleDriveAuth.getSignInIntent(this)
-            googleSignInLauncher.launch(signInIntent)
-        }
-    }
-
-    fun onGoogleDriveSetup() {
-        if (GoogleDriveAuth.isSignedIn(this)) {
-            Toast.makeText(this, "Already connected to Google Drive", Toast.LENGTH_SHORT).show()
-        } else {
-            pendingAction = "setup"
-            val signInIntent = GoogleDriveAuth.getSignInIntent(this)
-            googleSignInLauncher.launch(signInIntent)
-        }
-    }
-
     private fun openFilePicker() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
@@ -305,6 +268,26 @@ reminderRecurrenceUnit = note.reminderRecurrenceUnit,
             putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/html", "text/plain"))
         }
         importLauncher.launch(intent)
+    }
+
+    private fun openBackupFilePicker() {
+        val timestamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
+            .format(java.util.Date())
+        val fileName = "oldkeep_backup_$timestamp.json"
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+            putExtra(Intent.EXTRA_TITLE, fileName)
+        }
+        backupLauncher.launch(intent)
+    }
+
+    private fun openRestoreFilePicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+        }
+        restoreLauncher.launch(intent)
     }
 
     private fun performImport(uri: Uri, viewModel: NoteViewModel) {

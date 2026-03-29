@@ -11,6 +11,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -41,19 +43,17 @@ fun NoteListScreen(
     notes: List<NoteUiModel> = emptyList(),
     isSearching: Boolean = false,
     searchQuery: String = "",
-    syncStatus: String = "",
     searchResultCount: Int? = null,
     onSearchQueryChange: (String) -> Unit = {},
     onSearchToggle: () -> Unit = {},
     onNoteClick: (String) -> Unit = {},
     onAddNote: () -> Unit = {},
     onImportNotes: () -> Unit = {},
-    onBackupToDrive: () -> Unit = {},
-    onRestoreFromDrive: () -> Unit = {},
     lastDeletedNote: NoteUiModel? = null,
     onUndoDelete: () -> Unit = {},
     onClearDeleteBackup: () -> Unit = {},
-    onGoogleDriveSetup: () -> Unit = {}
+    onBackupToLocalFile: () -> Unit = {},
+    onRestoreFromLocalFile: () -> Unit = {}
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -78,12 +78,16 @@ fun NoteListScreen(
         drawerContent = {
             ModalDrawerSheet {
                 DrawerContent(
-                    onGoogleDriveSetup = {
-                        onGoogleDriveSetup()
-                        scope.launch { drawerState.close() }
-                    },
                     onImportFromKeep = {
                         onImportNotes()
+                        scope.launch { drawerState.close() }
+                    },
+                    onBackupToLocalFile = {
+                        onBackupToLocalFile()
+                        scope.launch { drawerState.close() }
+                    },
+                    onRestoreFromLocalFile = {
+                        onRestoreFromLocalFile()
                         scope.launch { drawerState.close() }
                     }
                 )
@@ -115,14 +119,6 @@ fun NoteListScreen(
                 snackbarHost = { SnackbarHost(snackbarHostState) }
             ) { padding ->
                 Column(modifier = Modifier.padding(padding)) {
-                    if (syncStatus.isNotEmpty()) {
-                        Text(
-                            text = syncStatus,
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                        )
-                    }
-
                     if (isSearching) {
                         OutlinedTextField(
                             value = searchQuery,
@@ -182,8 +178,9 @@ fun NoteListScreen(
 
 @Composable
 private fun DrawerContent(
-    onGoogleDriveSetup: () -> Unit,
-    onImportFromKeep: () -> Unit
+    onImportFromKeep: () -> Unit,
+    onBackupToLocalFile: () -> Unit,
+    onRestoreFromLocalFile: () -> Unit
 ) {
     Column(modifier = Modifier.padding(16.dp)) {
         Text(
@@ -193,10 +190,17 @@ private fun DrawerContent(
         )
 
         NavigationDrawerItem(
-            label = { Text("Google Drive Setup") },
-            icon = { Icon(Icons.Default.Settings, contentDescription = null) },
+            label = { Text("Backup") },
+            icon = { Icon(Icons.Filled.Upload, contentDescription = "Backup") },
             selected = false,
-            onClick = onGoogleDriveSetup
+            onClick = onBackupToLocalFile
+        )
+
+        NavigationDrawerItem(
+            label = { Text("Restore") },
+            icon = { Icon(Icons.Filled.Download, contentDescription = "Restore") },
+            selected = false,
+            onClick = onRestoreFromLocalFile
         )
 
         NavigationDrawerItem(

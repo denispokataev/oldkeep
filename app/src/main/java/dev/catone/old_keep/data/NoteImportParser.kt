@@ -5,9 +5,8 @@ import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.InputStream
 import java.text.SimpleDateFormat
-import java.util.Locale
-import java.util.TimeZone
-import java.util.UUID
+import java.util.*
+import java.util.Base64
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import org.jsoup.Jsoup
@@ -18,6 +17,13 @@ import org.jsoup.nodes.Document
  * Supports importing notes from Keep's Takeout format.
  */
 class NoteImportParser {
+
+    // Data class for recurrence schedule from Tasks.json
+    private data class RecurrenceSchedule(
+        val firstInstanceDate: Long,
+        val intervalMultiplier: Int,
+        val intervalUnit: String // "day", "week", "month"
+    )
 
     /**
      * Parse JSON format from Google Keep Takeout.
@@ -231,6 +237,86 @@ class NoteImportParser {
      * Parse HTML notes from Keep's format.
      * HTML structure: <div class="note"> with <h1>title</h1> and <p>content</p>
      */
+    /**
+     * Parse Keep JSON format and also extract the raw task ID (if any) from the "tasks" field.
+     * Returns list of pairs: (Note, rawTaskId?) where rawTaskId is the first task's id if present.
+     */
+    private fun parseKeepJsonWithTaskId(data: ByteArray): List<Pair<Note, String?>> {
+        val notes = mutableListOf<Pair<Note, String?>>()
+        try {
+            val jsonString = String(data, Charsets.UTF_8)
+            val jsonObject = JSONObject(jsonString)
+            val notesJsonArray = jsonObject.getJSONArray("notes")
+
+            for (i in 0 until notesJsonArray.length()) {
+                val noteObj = notesJsonArray.getJSONObject(i)
+
+                // Extract raw task ID if present (from tasks[0].id)
+                var rawTaskId: String? = null
+                val tasksArray = noteObj.optJSONArray("tasks")
+                if (tasksArray != null && tasksArray.length() > 0) {
+                    val taskObj = tasksArray.getJSONObject(0)
+                    rawTaskId = if (taskObj.has("id")) taskObj.getString("id") else null
+                }
+
+                // Parse note fields (same as original parseJsonNotes logic)
+                val title = noteObj.optString("title", "")
+
+                // Parse content: prioritize listContent, fall back to textContent/text
+                val content = when {
+                    noteObj.has("listContent") -> {
+                        parseListContent(noteObj.getJSONArray("listContent"))
+                    }
+                    noteObj.has("textContent") -> {
+                        noteObj.optString("textContent", "")
+                    }
+                    else -> {
+                        noteObj.optString("text", "")
+                    }
+                }
+
+                // Skip if both title and content are empty
+                if (title.isBlank() && content.isBlank()) {
+                    continue
+                }
+
+                // Parse timestamps (microseconds since epoch)
+                val createdAtUsec = noteObj.optLong("createdTimestampUsec", 0)
+                val updatedAtUsec = noteObj.optLong("userEditedTimestampUsec", System.currentTimeMillis() * 1000)
+
+                // Convert microseconds to milliseconds
+                val createdAt = if (createdAtUsec > 0) createdAtUsec / 1000 else System.currentTimeMillis()
+                val updatedAt = if (updatedAtUsec > 0) updatedAtUsec / 1000 else System.currentTimeMillis()
+
+                // Parse reminder if present (including recurrence)
+                val (reminderTime, recurrenceInterval, recurrenceUnit) = parseReminder(noteObj)
+
+                // Parse color if present (e.g., "DEFAULT", "RED", "BLUE", etc.)
+                val color = noteObj.optString("color", "").takeIf { it.isNotEmpty() && it != "DEFAULT" }
+
+                // Parse archived status
+                val archived = noteObj.optBoolean("isArchived", false)
+
+                val note = Note(
+                    id = UUID.randomUUID().toString(),
+                    title = title.trim(),
+                    content = content.trim(),
+                    createdAt = createdAt,
+                    updatedAt = updatedAt,
+                    reminderTime = reminderTime,
+                    reminderRecurrenceInterval = recurrenceInterval,
+                    reminderRecurrenceUnit = recurrenceUnit,
+                    color = color,
+                    archived = archived
+                )
+                notes.add(Pair(note, rawTaskId))
+            }
+        } catch (e: Exception) {
+            // Return partial list or empty on error
+        }
+        return notes
+    }
+
     private fun parseHtmlNotes(document: Document): List<Note> {
         val notes = mutableListOf<Note>()
 
@@ -260,6 +346,54 @@ class NoteImportParser {
         }
 
         return notes
+    }
+
+    /**
+     * Parse the Tasks.json from Google Takeout and build a map of recurrence schedules.
+     * Key: external_reference_task_id (string)
+     * Value: RecurrenceSchedule
+     */
+    private fun parseTasksJson(data: ByteArray): Map<String, RecurrenceSchedule> {
+        val recurrenceMap = mutableMapOf<String, RecurrenceSchedule>()
+        try {
+            val jsonString = String(data, Charsets.UTF_8)
+            val jsonObject = JSONObject(jsonString)
+            val items = jsonObject.optJSONArray("items") ?: return emptyMap()
+
+            for (i in 0 until items.length()) {
+                val item = items.getJSONObject(i)
+                val recurrences = item.optJSONArray("recurrences") ?: continue
+
+                for (j in 0 until recurrences.length()) {
+                    val recurrence = recurrences.getJSONObject(j)
+                    val externalId = if (recurrence.has("external_reference_task_id")) recurrence.getString("external_reference_task_id") else continue
+                    val scheduleObj = recurrence.optJSONObject("schedule") ?: continue
+
+                    val firstInstanceDateStr = scheduleObj.optString("first_instance_date", "") ?: continue
+                    val firstInstanceDate = parseIso8601Timestamp(firstInstanceDateStr) ?: continue
+
+                    val intervalObj = scheduleObj.optJSONObject("interval") ?: continue
+                    // Determine unit: one of "daily", "weekly", "monthly" will be present as a key with empty object
+                    val unit = when {
+                        intervalObj.has("daily") -> "day"
+                        intervalObj.has("weekly") -> "week"
+                        intervalObj.has("monthly") -> "month"
+                        else -> null
+                    } ?: continue
+
+                    val intervalMultiplier = intervalObj.optInt("interval_multiplier", 1)
+
+                    recurrenceMap[externalId] = RecurrenceSchedule(
+                        firstInstanceDate = firstInstanceDate,
+                        intervalMultiplier = intervalMultiplier,
+                        intervalUnit = unit
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            // Return empty map on any error
+        }
+        return recurrenceMap
     }
 
     /**
@@ -295,6 +429,8 @@ class NoteImportParser {
      * Parse ZIP file containing JSON/HTML exports from Google Takeout.
      * Extracts all JSON/HTML files and parses them, grouping by base filename.
      * For each note (identified by base name), prioritizes JSON over HTML.
+     * Additionally, processes Takeout/Tasks/Tasks.json to resolve recurrence schedules
+     * linked via note tasks field.
      */
     private fun parseZip(inputStream: InputStream): List<Note> {
         val notes = mutableListOf<Note>()
@@ -302,6 +438,7 @@ class NoteImportParser {
             // First pass: collect all entries and group by base name (filename without extension)
             val jsonEntries = mutableMapOf<String, ByteArray>() // baseName -> file data
             val htmlEntries = mutableMapOf<String, ByteArray>() // baseName -> file data
+            var tasksJsonData: ByteArray? = null
 
             ZipInputStream(inputStream).use { zipInputStream ->
                 var entry: ZipEntry? = zipInputStream.nextEntry
@@ -310,7 +447,11 @@ class NoteImportParser {
                         val entryName = entry.name
                         val baseName = getBaseName(entryName)
 
-                        when {
+                        // Check for Tasks.json
+                        if (entryName.endsWith("Tasks/Tasks.json", ignoreCase = true) ||
+                            entryName.endsWith("tasks.json", ignoreCase = true)) {
+                            tasksJsonData = zipInputStream.readBytes()
+                        } else when {
                             entryName.endsWith(".json", ignoreCase = true) -> {
                                 jsonEntries[baseName] = zipInputStream.readBytes()
                             }
@@ -334,12 +475,33 @@ class NoteImportParser {
                 }
             }
 
+            // Build recurrence map from Tasks.json if present
+            val recurrenceMap = tasksJsonData?.let { parseTasksJson(it) } ?: emptyMap()
+
             // Filter out HTML entries that have corresponding JSON (JSON takes priority)
             val htmlToParse = htmlEntries.filterKeys { !jsonEntries.containsKey(it) }
 
-            // Second pass: parse JSON entries first (they take priority)
+            // Second pass: parse Keep JSON entries with task ID extraction
+            val parsedNotes = mutableListOf<Pair<Note, String?>>()
             for ((_, data) in jsonEntries) {
-                notes.addAll(parseJson(data.inputStream()))
+                parsedNotes.addAll(parseKeepJsonWithTaskId(data))
+            }
+
+            // Apply recurrence resolution from Tasks.json to notes that have task IDs
+            for ((note, rawTaskId) in parsedNotes) {
+                val finalNote = if (rawTaskId != null) {
+                    val encodedTaskId = Base64.getEncoder().withoutPadding().encodeToString(rawTaskId.toByteArray(Charsets.UTF_8))
+                    recurrenceMap[encodedTaskId]?.let { schedule ->
+                        note.copy(
+                            reminderTime = schedule.firstInstanceDate,
+                            reminderRecurrenceInterval = schedule.intervalMultiplier,
+                            reminderRecurrenceUnit = schedule.intervalUnit
+                        )
+                    } ?: note
+                } else {
+                    note
+                }
+                notes.add(finalNote)
             }
 
             // Then parse HTML entries that don't have corresponding JSON

@@ -528,6 +528,101 @@ class NoteImportParserTest {
         assertEquals("html", format)
     }
 
+    @Test
+    fun parseZip_withTaskRecurrenceLink_setsReminderOnNote() = runBlocking {
+        // Given a Keep note that has a task reference, and a Tasks.json with matching recurrence
+        val keepJson = """{"notes": [{"title":"Recurring Note","textContent":"Test content","tasks":[{"id":"3ZJgOFplOveQG58V"}]}]}"""
+        val tasksJson = """{
+            "kind": "tasks#taskLists",
+            "items": [{
+                "recurrences": [{
+                    "external_reference_task_id": "M1pKZ09GcGxPdmVRRzU4Vg",
+                    "schedule": {
+                        "first_instance_date": "2026-03-23T00:00:00Z",
+                        "interval": { "daily": {}, "interval_multiplier": 1 },
+                        "time_zone": "UTC"
+                    },
+                    "id": "TzU0YVpacnBmWHZiNHVYVg"
+                }],
+                "id": "listId"
+            }]
+        }"""
+        val zipBytes = createZipFile(mapOf(
+            "Takeout/Keep/note.json" to keepJson,
+            "Takeout/Tasks/Tasks.json" to tasksJson
+        ))
+        val inputStream = ByteArrayInputStream(zipBytes)
+
+        // When parsing
+        val notes = parser.parse(inputStream)
+
+        // Then should have one note with recurrence fields set from the schedule
+        assertEquals(1, notes.size)
+        val note = notes[0]
+        assertEquals("Recurring Note", note.title)
+        assertEquals("Test content", note.content)
+        assertNotNull(note.reminderTime)
+        // Expected timestamp for 2026-03-23T00:00:00Z
+        val expectedTime = java.time.Instant.parse("2026-03-23T00:00:00Z").toEpochMilli()
+        assertEquals(expectedTime, note.reminderTime)
+        assertEquals("day", note.reminderRecurrenceUnit)
+        assertEquals(1, note.reminderRecurrenceInterval)
+    }
+
+    @Test
+    fun parseZip_withTaskButNoMatchingRecurrence_doesNotSetReminder() = runBlocking {
+        // Given a Keep note with a task reference, but Tasks.json does not contain that task's recurrence
+        val keepJson = """{"notes": [{"title":"Note","textContent":"Content","tasks":[{"id":"unknownTaskId"}]}]}"""
+        val tasksJson = """{
+            "kind": "tasks#taskLists",
+            "items": [{
+                "recurrences": [{
+                    "external_reference_task_id": "M1pKZ09GcGxPdmVRRzU4Vg",
+                    "schedule": {
+                        "first_instance_date": "2026-03-23T00:00:00Z",
+                        "interval": { "daily": {} },
+                        "time_zone": "UTC"
+                    }
+                }]
+            }]
+        }"""
+        val zipBytes = createZipFile(mapOf(
+            "Takeout/Keep/note.json" to keepJson,
+            "Takeout/Tasks/Tasks.json" to tasksJson
+        ))
+        val inputStream = ByteArrayInputStream(zipBytes)
+
+        // When parsing
+        val notes = parser.parse(inputStream)
+
+        // Then note has no reminder set (because task ID not found in recurrence map)
+        assertEquals(1, notes.size)
+        val note = notes[0]
+        assertNull(note.reminderTime)
+        assertNull(note.reminderRecurrenceUnit)
+        assertNull(note.reminderRecurrenceInterval)
+    }
+
+    @Test
+    fun parseZip_withoutTasksJson_ignoresTaskFields() = runBlocking {
+        // Given a Keep note with tasks but no Tasks.json in the zip
+        val keepJson = """{"notes": [{"title":"Note","textContent":"Content","tasks":[{"id":"3ZJgOFplOveQG58V"}]}]}"""
+        val zipBytes = createZipFile(mapOf(
+            "Takeout/Keep/note.json" to keepJson
+        ))
+        val inputStream = ByteArrayInputStream(zipBytes)
+
+        // When parsing
+        val notes = parser.parse(inputStream)
+
+        // Then note has no reminder (no recurrence map available)
+        assertEquals(1, notes.size)
+        val note = notes[0]
+        assertNull(note.reminderTime)
+        assertNull(note.reminderRecurrenceUnit)
+        assertNull(note.reminderRecurrenceInterval)
+    }
+
     // Helper function to create a ZIP file in memory
     private fun createZipFile(entries: Map<String, String>): ByteArray {
         val baos = ByteArrayOutputStream()

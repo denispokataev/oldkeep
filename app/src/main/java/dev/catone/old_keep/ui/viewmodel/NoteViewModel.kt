@@ -177,6 +177,13 @@ class NoteViewModel @Inject constructor(
  notes.forEach { note ->
  viewModelScope.launch {
  repository.insertNote(note)
+ // Schedule reminder if present
+ note.reminderTime?.let { reminderTime ->
+ val nextValidTime = reminderScheduler.getNextValidReminderTime(reminderTime, note.reminderRecurrenceUnit, note.reminderRecurrenceInterval)
+ if (nextValidTime != null) {
+ reminderScheduler.schedule(note.id, nextValidTime)
+ }
+ }
  }
  imported++
  }

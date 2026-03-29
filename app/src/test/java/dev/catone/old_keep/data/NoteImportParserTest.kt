@@ -2,9 +2,12 @@ package dev.catone.old_keep.data
 
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
+import org.junit.Assume
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileInputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -269,7 +272,7 @@ class NoteImportParserTest {
 
     @Test
     fun parseZip_withMixedHtmlAndJson() = runBlocking {
-        // Given a ZIP containing both HTML and JSON files
+        // Given a ZIP containing both HTML and JSON files with different base names
         val json = """{"notes": [{"title": "JSON Note", "text": "JSON content"}]}"""
         val html = """
             <html>
@@ -282,8 +285,8 @@ class NoteImportParserTest {
             </html>
         """.trimIndent()
         val zipBytes = createZipFile(mapOf(
-            "notes.json" to json,
-            "notes.html" to html
+            "note_a.json" to json,
+            "note_b.html" to html
         ))
 
         val inputStream = ByteArrayInputStream(zipBytes)

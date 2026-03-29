@@ -2,6 +2,7 @@ package dev.catone.old_keep.data
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedInputStream
 import java.io.InputStream
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -22,12 +23,10 @@ class NoteImportParser {
      * Parse JSON format from Google Keep Takeout.
      * Returns list of parsed notes or empty list if parsing fails.
      */
-    fun parseJson(inputStream: InputStream): List<Note> = try {
+    fun parseJson(inputStream: InputStream): List<Note> {
         val jsonString = inputStream.bufferedReader().use { it.readText() }
         val jsonObject = JSONObject(jsonString)
-        parseJsonNotes(jsonObject)
-    } catch (e: Exception) {
-        emptyList()
+        return parseJsonNotes(jsonObject)
     }
 
     /**
@@ -48,12 +47,21 @@ class NoteImportParser {
      */
     private fun parseJsonNotes(jsonObject: JSONObject): List<Note> {
         val notes = mutableListOf<Note>()
-        val notesJsonArray = jsonObject.optJSONArray("notes") ?: return emptyList()
+        val notesJsonArray = try {
+            jsonObject.getJSONArray("notes")
+        } catch (e: Exception) {
+            return emptyList()
+        }
 
         for (i in 0 until notesJsonArray.length()) {
             val noteObj = notesJsonArray.getJSONObject(i)
             val title = noteObj.optString("title", "")
-            val content = noteObj.optString("text", "")
+            // Support both "textContent" (Google Takeout) and "text" (other exports)
+            val content = if (noteObj.has("textContent")) {
+                noteObj.optString("textContent", "")
+            } else {
+                noteObj.optString("text", "")
+            }
 
             // Skip if both title and content are empty
             if (title.isBlank() && content.isBlank()) {
@@ -71,6 +79,12 @@ class NoteImportParser {
             // Parse reminder if present (including recurrence)
             val (reminderTime, recurrenceInterval, recurrenceUnit) = parseReminder(noteObj)
 
+            // Parse color if present (e.g., "DEFAULT", "RED", "BLUE", etc.)
+            val color = noteObj.optString("color", "").takeIf { it.isNotEmpty() && it != "DEFAULT" }
+
+            // Parse archived status
+            val archived = noteObj.optBoolean("isArchived", false)
+
             notes.add(
                 Note(
                     id = UUID.randomUUID().toString(),
@@ -81,8 +95,8 @@ class NoteImportParser {
                     reminderTime = reminderTime,
                     reminderRecurrenceInterval = recurrenceInterval,
                     reminderRecurrenceUnit = recurrenceUnit,
-                    color = null,
-                    archived = false
+                    color = color,
+                    archived = archived
                 )
             )
         }
@@ -98,12 +112,15 @@ class NoteImportParser {
         val reminderObj = noteObj.optJSONObject("reminder") ?: return Triple(null, null, null)
 
         // Parse trigger time
-        val timestampStr = reminderObj.optString("trigger_time") ?: return Triple(null, null, null)
+        val timestampStr = reminderObj.optString("trigger_time", "")
+        if (timestampStr.isEmpty()) {
+            return Triple(null, null, null)
+        }
         val timestamp = parseIso8601Timestamp(timestampStr)
 
-        // Parse recurrence if present
-        val recurrenceStr = reminderObj.optString("recurrence", null)
-        if (recurrenceStr != null) {
+        // Parse recurrence if present (recurrence is in the reminder object)
+        if (reminderObj.has("recurrence")) {
+            val recurrenceStr = reminderObj.getString("recurrence")
             val (interval, unit) = parseRecurrence(recurrenceStr)
             return Triple(timestamp, interval, unit)
         }
@@ -223,19 +240,21 @@ class NoteImportParser {
      * Returns "zip", "json", "html", or "unknown"
      */
     fun detectFormat(inputStream: InputStream): String {
-        val buffer = inputStream.buffered()
-        buffer.mark(100)
-        val firstBytes = buffer.readBytes().take(4)
-        buffer.reset()
+        // Ensure the stream supports mark; if not, wrap in BufferedInputStream
+        val stream = if (inputStream.markSupported()) inputStream else BufferedInputStream(inputStream)
+        stream.mark(100)
+        val firstBytes = ByteArray(100)
+        val bytesRead = stream.read(firstBytes)
+        stream.reset()
 
         // Check for ZIP magic bytes: PK\x03\x04
-        if (firstBytes.size >= 4 && firstBytes[0].toInt() == 0x50 && firstBytes[1].toInt() == 0x4B &&
+        if (bytesRead >= 4 && firstBytes[0].toInt() == 0x50 && firstBytes[1].toInt() == 0x4B &&
             ((firstBytes[2] == 0x03.toByte()) && (firstBytes[3] == 0x04.toByte()))) {
             return "zip"
         }
 
-        val textStart = buffer.reader().use { it.readText().take(100).trim() }
-        buffer.reset()
+        // Convert bytes to string for text format detection
+        val textStart = String(firstBytes, 0, bytesRead, Charsets.UTF_8).trim()
 
         return when {
             textStart.startsWith("{") -> "json"
@@ -247,30 +266,57 @@ class NoteImportParser {
 
     /**
      * Parse ZIP file containing JSON/HTML exports from Google Takeout.
-     * Extracts all JSON/HTML files and parses them.
+     * Extracts all JSON/HTML files and parses them, grouping by base filename.
+     * For each note (identified by base name), prioritizes JSON over HTML.
      */
     private fun parseZip(inputStream: InputStream): List<Note> {
         val notes = mutableListOf<Note>()
         try {
+            // First pass: collect all entries and group by base name (filename without extension)
+            val jsonEntries = mutableMapOf<String, ByteArray>() // baseName -> file data
+            val htmlEntries = mutableMapOf<String, ByteArray>() // baseName -> file data
+
             ZipInputStream(inputStream).use { zipInputStream ->
                 var entry: ZipEntry? = zipInputStream.nextEntry
                 while (entry != null) {
-                    if (!entry.isDirectory && (entry.name.endsWith(".json", ignoreCase = true) ||
-                        entry.name.endsWith(".html", ignoreCase = true) ||
-                        entry.name.endsWith(".htm", ignoreCase = true))) {
-
-                        val entryData = zipInputStream.readBytes()
-                        val entryStream = entryData.inputStream()
+                    if (!entry.isDirectory) {
+                        val entryName = entry.name
+                        val baseName = getBaseName(entryName)
 
                         when {
-                            entry.name.endsWith(".json", ignoreCase = true) -> notes.addAll(parseJson(entryStream))
-                            entry.name.endsWith(".html", ignoreCase = true) || entry.name.endsWith(".htm", ignoreCase = true) -> notes.addAll(parseHtml(entryStream))
+                            entryName.endsWith(".json", ignoreCase = true) -> {
+                                jsonEntries[baseName] = zipInputStream.readBytes()
+                            }
+                            entryName.endsWith(".html", ignoreCase = true) || entryName.endsWith(".htm", ignoreCase = true) -> {
+                                // Only store HTML if we don't already have JSON for this base name
+                                if (!jsonEntries.containsKey(baseName)) {
+                                    htmlEntries[baseName] = zipInputStream.readBytes()
+                                } else {
+                                    // JSON exists for this note, skip HTML but must consume bytes
+                                    zipInputStream.readBytes()
+                                }
+                            }
+                            else -> {
+                                // Ignore other file types, but must consume bytes to move to next entry
+                                zipInputStream.readBytes()
+                            }
                         }
                     }
                     zipInputStream.closeEntry()
                     entry = zipInputStream.nextEntry
                 }
             }
+
+            // Second pass: parse JSON entries first (they take priority)
+            for ((_, data) in jsonEntries) {
+                notes.addAll(parseJson(data.inputStream()))
+            }
+
+            // Then parse HTML entries that don't have corresponding JSON
+            for ((_, data) in htmlEntries) {
+                notes.addAll(parseHtml(data.inputStream()))
+            }
+
         } catch (e: Exception) {
             return emptyList()
         }
@@ -278,14 +324,29 @@ class NoteImportParser {
     }
 
     /**
+     * Extract base filename without extension from a path.
+     * e.g., "Takeout/Keep/2025-04-28T17_40_43.772-04_00.html" -> "Takeout/Keep/2025-04-28T17_40_43.772-04_00"
+     */
+    private fun getBaseName(path: String): String {
+        val lastDot = path.lastIndexOf('.')
+        return if (lastDot != -1) {
+            path.substring(0, lastDot)
+        } else {
+            path
+        }
+    }
+
+    /**
      * Smart parse - auto-detects format and parses accordingly.
      */
     suspend fun parse(inputStream: InputStream): List<Note> {
-        val format = detectFormat(inputStream)
+        // Buffer the stream to support mark/reset and efficient reading
+        val buffered = inputStream.buffered()
+        val format = detectFormat(buffered)
         return when (format) {
-            "zip" -> parseZip(inputStream)
-            "json" -> parseJson(inputStream)
-            "html" -> parseHtml(inputStream)
+            "zip" -> parseZip(buffered)
+            "json" -> parseJson(buffered)
+            "html" -> parseHtml(buffered)
             else -> emptyList()
         }
     }

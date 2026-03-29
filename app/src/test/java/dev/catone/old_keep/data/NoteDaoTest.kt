@@ -184,6 +184,13 @@ class NoteDaoTest {
 
             override suspend fun getMostRecent(): Note? =
                 notes.values.maxByOrNull { it.updatedAt }
+
+            override suspend fun getMaxPosition(): Int? =
+                notes.values.maxOfOrNull { it.position }
+
+            override suspend fun updateNotes(notes: List<Note>) {
+                notes.forEach { note -> this.notes[note.id] = note }
+            }
         }
     }
 }

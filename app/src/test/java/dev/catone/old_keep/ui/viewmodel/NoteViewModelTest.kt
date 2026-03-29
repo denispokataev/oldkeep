@@ -6,7 +6,7 @@ import dev.catone.old_keep.data.NoteRepository
 import dev.catone.old_keep.services.ReminderScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -28,15 +28,27 @@ class NoteViewModelTest {
     private lateinit var reminderScheduler: ReminderScheduler
     private lateinit var backupManager: dev.catone.old_keep.data.BackupManager
     private lateinit var viewModel: NoteViewModel
+    private val testDispatcher = StandardTestDispatcher()
 
     @Before
     fun setup() {
+        // Set Main dispatcher before anything else that might use it
+        Dispatchers.setMain(testDispatcher)
+
+        // Create mocks
         application = mock()
         repository = mock()
         reminderScheduler = mock()
         backupManager = mock()
+
+        // Stub repository.allNotes to return empty flow (init block reads this)
+        whenever(repository.allNotes).thenReturn(flowOf(emptyList()))
+
+        // Stub reminderScheduler.hasPermission() to return true (init block calls this)
+        whenever(reminderScheduler.hasPermission()).thenReturn(true)
+
+        // Create ViewModel after stubbing
         viewModel = NoteViewModel(application, repository, reminderScheduler, backupManager)
-        Dispatchers.setMain(StandardTestDispatcher())
     }
 
     @Test

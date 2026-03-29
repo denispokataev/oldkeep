@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.io.IOException
 import java.util.UUID
 import javax.inject.Inject
 
@@ -198,26 +199,56 @@ class NoteViewModel @Inject constructor(
   * Restore notes from a local backup file.
   * @param uri Source backup file URI
   */
- suspend fun restoreFromLocalFile(uri: Uri): Result<List<Note>> {
+ suspend fun restoreFromLocalFile(uri: Uri): Result<RestoreResult> {
      return try {
          val result = backupManager.restoreFromFile(uri)
          if (result.isSuccess) {
              val notes = result.getOrThrow()
-             // Insert restored notes that don't exist
-             var restored = 0
-             notes.forEach { note ->
-                 val existing = repository.getNoteById(note.id)
-                 if (existing == null) {
-                     repository.insertNote(note)
-                     restored++
+             var inserted = 0
+             var updated = 0
+             var skipped = 0
+
+             notes.forEach { backupNote ->
+                 val existing = repository.getNoteById(backupNote.id)
+                 when {
+                     existing == null -> {
+                         repository.insertNote(backupNote)
+                         inserted++
+                         // Schedule reminder if note has one
+                         if (backupNote.reminderTime != null) {
+                             reminderScheduler.schedule(backupNote.id, backupNote.reminderTime)
+                         }
+                     }
+                     backupNote.updatedAt > existing.updatedAt -> {
+                         repository.updateNote(backupNote)
+                         updated++
+                         // Cancel old reminder if existed, then schedule new one if present
+                         if (existing.reminderTime != null) {
+                             reminderScheduler.cancel(existing.id)
+                         }
+                         if (backupNote.reminderTime != null) {
+                             reminderScheduler.schedule(backupNote.id, backupNote.reminderTime)
+                         }
+                     }
+                     else -> {
+                         skipped++
+                     }
                  }
              }
-             Result.success(notes)
+
+             Result.success(RestoreResult(notes, inserted, updated, skipped))
          } else {
-             result
+             Result.failure(result.exceptionOrNull() ?: IOException("Restore failed"))
          }
      } catch (e: Exception) {
          Result.failure(e)
      }
  }
+
+ data class RestoreResult(
+     val notes: List<Note>,
+     val inserted: Int,
+     val updated: Int,
+     val skipped: Int
+ )
 }

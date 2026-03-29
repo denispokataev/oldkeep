@@ -33,6 +33,7 @@ import dev.catone.old_keep.ui.screens.NoteListScreen
 import dev.catone.old_keep.ui.screens.NoteUiModel
 import dev.catone.old_keep.ui.theme.OldKeepTheme
 import dev.catone.old_keep.ui.viewmodel.NoteViewModel
+import dev.catone.old_keep.ui.viewmodel.NoteViewModel.RestoreResult
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -103,8 +104,9 @@ class MainActivity : ComponentActivity() {
                 result.data?.data?.let { uri ->
                     lifecycleScope.launch {
                         pendingViewModel?.restoreFromLocalFile(uri)?.fold(
-                            onSuccess = { notes ->
-                                Toast.makeText(this@MainActivity, "Restored ${notes.size} note(s)", Toast.LENGTH_LONG).show()
+                            onSuccess = { result ->
+                                val message = "Restored ${result.notes.size} notes: ${result.inserted} inserted, ${result.updated} updated, ${result.skipped} skipped"
+                                Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
                             },
                             onFailure = { error ->
                                 Toast.makeText(this@MainActivity, "Restore failed: ${error.message}", Toast.LENGTH_LONG).show()

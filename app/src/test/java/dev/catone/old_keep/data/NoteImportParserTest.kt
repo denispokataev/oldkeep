@@ -141,6 +141,31 @@ class NoteImportParserTest {
     }
 
     @Test
+    fun parseJson_singleNoteObject_withoutNotesArray() = runBlocking {
+        // Given a JSON representing a single Keep note (not wrapped in "notes" array)
+        val json = """
+            {
+              "title": "Single Note",
+              "textContent": "This is a single note object",
+              "createdTimestampUsec": 1612327200000000,
+              "userEditedTimestampUsec": 1612327200000000,
+              "color": "RED"
+            }
+        """.trimIndent()
+        val inputStream = ByteArrayInputStream(json.toByteArray())
+
+        // When parsing
+        val notes = parser.parseJson(inputStream)
+
+        // Then should parse the single note
+        assertEquals(1, notes.size)
+        val note = notes[0]
+        assertEquals("Single Note", note.title)
+        assertEquals("This is a single note object", note.content)
+        assertEquals("RED", note.color)
+    }
+
+    @Test
     fun parseJson_withRecurringMonthlyReminder() = runBlocking {
         // Given JSON with a monthly recurring reminder
         val json = """
@@ -440,8 +465,8 @@ class NoteImportParserTest {
             </html>
         """.trimIndent()
         val zipBytes = createZipFile(mapOf(
-            "note_a.json" to json,
-            "note_b.html" to html
+            "Takeout/Keep/note_a.json" to json,
+            "Takeout/Keep/note_b.html" to html
         ))
 
         val inputStream = ByteArrayInputStream(zipBytes)
@@ -461,9 +486,9 @@ class NoteImportParserTest {
         val json = """{"notes": [{"title": "Valid", "text": "Note"}]}"""
         val other = "some random text file"
         val zipBytes = createZipFile(mapOf(
-            "notes.json" to json,
-            "readme.txt" to other,
-            "image.png" to "fake image data"
+            "Takeout/Keep/notes.json" to json,
+            "Takeout/Keep/readme.txt" to other,
+            "Takeout/Keep/image.png" to "fake image data"
         ))
 
         val inputStream = ByteArrayInputStream(zipBytes)
@@ -636,4 +661,67 @@ class NoteImportParserTest {
         }
         return baos.toByteArray()
     }
+
+//--------------------------------------------------
+// Uncomment if you have a real takeout in your
+// src/test/resources/test_data/takeout-4.zip
+//--------------------------------------------------
+//     @Test
+//     fun parseRealTakeoutZipFile() = runBlocking {
+//         // Given: the actual takeout-4.zip from test_data
+//         val zipFile = File("src/test/resources/test_data/takeout-4.zip")
+//         // Try alternative path if not found (relative to project root)
+//         val zipFileAlt = File("test_data/takeout-4.zip")
+//         val actualFile = if (zipFile.exists()) zipFile else if (zipFileAlt.exists()) zipFileAlt else null
+// 
+//         Assume.assumeTrue("Test ZIP file not found at $zipFile or $zipFileAlt", actualFile != null && actualFile.exists())
+// 
+//         val inputStream = FileInputStream(actualFile)
+// 
+//         // When: parsing the ZIP
+//         val notes = parser.parse(inputStream)
+// 
+//         // Then: print results for debugging
+//         println("Parsed ${notes.size} notes from takeout-4.zip")
+//         notes.forEach { note ->
+//             println("Note: title='${note.title}', content preview='${note.content.take(100)}', " +
+//                     "hasReminder=${note.reminderTime != null}, " +
+//                     "recurrence=${note.reminderRecurrenceUnit}/${note.reminderRecurrenceInterval}, " +
+//                     "color=${note.color}, archived=${note.archived}")
+//         }
+// 
+//         // Basic assertions: should have parsed at least some notes
+//         assertTrue("Expected to parse at least some notes from real Takeout export", notes.isNotEmpty())
+//     }
+// 
+//     @Test
+//     fun parseRealTakeoutZipFile_withTasksJson() = runBlocking {
+//         // Given: the actual takeout-4.zip which contains Tasks.json
+//         val zipFile = File("src/test/resources/test_data/takeout-4.zip")
+//         val zipFileAlt = File("test_data/takeout-4.zip")
+//         val actualFile = if (zipFile.exists()) zipFile else if (zipFileAlt.exists()) zipFileAlt else null
+// 
+//         Assume.assumeTrue("Test ZIP file not found", actualFile != null && actualFile.exists())
+// 
+//         val inputStream = FileInputStream(actualFile)
+// 
+//         // When: parsing
+//         val notes = parser.parse(inputStream)
+// 
+//         // Then: debug output
+//         println("\n=== Takeout import results ===")
+//         println("Total notes parsed: ${notes.size}")
+//         println("Notes with reminders: ${notes.count { it.reminderTime != null }}")
+//         println("Notes with task IDs linked: need to check encoding...")
+// 
+//         // Print some sample data about task ID mapping
+//         // (We can't see rawTaskId after parsing, but we can check which notes got reminders)
+//         notes.filter { it.reminderTime != null }.forEach { note ->
+//             println("  - '${note.title.take(50)}' -> reminder at ${note.reminderTime}, recurrence: ${note.reminderRecurrenceUnit} x ${note.reminderRecurrenceInterval}")
+//         }
+// 
+//         // Expect at least some notes to have reminders if Tasks.json recurrences match
+//         // (This depends on whether the task ID encoding matches - we'll see in logs)
+//     }
+//-------------------------------------------------- 
 }

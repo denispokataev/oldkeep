@@ -5,9 +5,10 @@ import org.json.JSONObject
 import java.io.InputStream
 import java.text.SimpleDateFormat
 import java.util.Locale
+import java.util.TimeZone
 import java.util.UUID
-import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 
@@ -21,30 +22,24 @@ class NoteImportParser {
      * Parse JSON format from Google Keep Takeout.
      * Returns list of parsed notes or empty list if parsing fails.
      */
-    suspend fun parseJson(inputStream: InputStream): List<Note> = suspendCoroutine { cont ->
-        try {
-            val jsonString = inputStream.bufferedReader().use { it.readText() }
-            val jsonObject = JSONObject(jsonString)
-            val notesList = parseJsonNotes(jsonObject)
-            cont.resume(notesList)
-        } catch (e: Exception) {
-            cont.resume(emptyList())
-        }
+    fun parseJson(inputStream: InputStream): List<Note> = try {
+        val jsonString = inputStream.bufferedReader().use { it.readText() }
+        val jsonObject = JSONObject(jsonString)
+        parseJsonNotes(jsonObject)
+    } catch (e: Exception) {
+        emptyList()
     }
 
     /**
      * Parse HTML format from Google Keep Takeout.
      * Returns list of parsed notes or empty list if parsing fails.
      */
-    suspend fun parseHtml(inputStream: InputStream): List<Note> = suspendCoroutine { cont ->
-        try {
-            val htmlString = inputStream.bufferedReader().use { it.readText() }
-            val document = Jsoup.parse(htmlString)
-            val notesList = parseHtmlNotes(document)
-            cont.resume(notesList)
-        } catch (e: Exception) {
-            cont.resume(emptyList())
-        }
+    fun parseHtml(inputStream: InputStream): List<Note> = try {
+        val htmlString = inputStream.bufferedReader().use { it.readText() }
+        val document = Jsoup.parse(htmlString)
+        parseHtmlNotes(document)
+    } catch (e: Exception) {
+        emptyList()
     }
 
     /**
@@ -73,8 +68,8 @@ class NoteImportParser {
             val createdAt = if (createdAtUsec > 0) createdAtUsec / 1000 else System.currentTimeMillis()
             val updatedAt = if (updatedAtUsec > 0) updatedAtUsec / 1000 else System.currentTimeMillis()
 
-            // Parse reminder if present
-            val reminderTime = parseReminderTimestamp(noteObj)
+            // Parse reminder if present (including recurrence)
+            val (reminderTime, recurrenceInterval, recurrenceUnit) = parseReminder(noteObj)
 
             notes.add(
                 Note(
@@ -84,6 +79,8 @@ class NoteImportParser {
                     createdAt = createdAt,
                     updatedAt = updatedAt,
                     reminderTime = reminderTime,
+                    reminderRecurrenceInterval = recurrenceInterval,
+                    reminderRecurrenceUnit = recurrenceUnit,
                     color = null,
                     archived = false
                 )
@@ -94,19 +91,95 @@ class NoteImportParser {
     }
 
     /**
-     * Parse reminder timestamp from Keep's JSON format.
-     * Format: "2024-01-15T10:30:00.000Z" or similar ISO 8601
+     * Parse reminder from Keep's JSON format, including recurrence.
+     * Returns Triple of (timestamp, recurrenceInterval, recurrenceUnit)
      */
-    private fun parseReminderTimestamp(noteObj: JSONObject): Long? {
-        val reminderObj = noteObj.optJSONObject("reminder") ?: return null
-        val timestampStr = reminderObj.optString("trigger_time") ?: return null
+    private fun parseReminder(noteObj: JSONObject): Triple<Long?, Int?, String?> {
+        val reminderObj = noteObj.optJSONObject("reminder") ?: return Triple(null, null, null)
 
-        return try {
-            // Parse ISO 8601 timestamp
-            val format = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.getDefault())
-            format.parse(timestampStr)?.time
+        // Parse trigger time
+        val timestampStr = reminderObj.optString("trigger_time") ?: return Triple(null, null, null)
+        val timestamp = parseIso8601Timestamp(timestampStr)
+
+        // Parse recurrence if present
+        val recurrenceStr = reminderObj.optString("recurrence", null)
+        if (recurrenceStr != null) {
+            val (interval, unit) = parseRecurrence(recurrenceStr)
+            return Triple(timestamp, interval, unit)
+        }
+
+        return Triple(timestamp, null, null)
+    }
+
+    /**
+     * Parse ISO 8601 timestamp string to milliseconds since epoch.
+     * Supports formats with/without milliseconds, always assumes UTC.
+     */
+    private fun parseIso8601Timestamp(timestampStr: String): Long? {
+        val patterns = listOf(
+            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss'Z'"
+        )
+        for (pattern in patterns) {
+            try {
+                val format = SimpleDateFormat(pattern, Locale.getDefault())
+                format.timeZone = TimeZone.getTimeZone("UTC")
+                return format.parse(timestampStr)?.time
+            } catch (e: Exception) {
+                // try next pattern
+            }
+        }
+        return null
+    }
+
+    /**
+     * Parse recurrence string from Keep (iCalendar RRULE format).
+     * Supports: RRULE:FREQ=DAILY;INTERVAL=N, RRULE:FREQ=WEEKLY;INTERVAL=N, RRULE:FREQ=MONTHLY;INTERVAL=N
+     * Returns Pair of (interval, unit)
+     */
+    private fun parseRecurrence(recurrence: String): Pair<Int?, String?> {
+        try {
+            // Extract the rule part after "RRULE:" if present
+            val rrule = if (recurrence.startsWith("RRULE:")) {
+                recurrence.substringAfter("RRULE:")
+            } else {
+                recurrence
+            }
+
+            if (rrule.isBlank()) return Pair(null, null)
+
+            val parts = rrule.split(";")
+            var interval: Int? = null
+            var frequency: String? = null
+
+            for (part in parts) {
+                when {
+                    part.startsWith("FREQ=") -> {
+                        frequency = part.substringAfter("FREQ=").uppercase(Locale.getDefault())
+                    }
+                    part.startsWith("INTERVAL=") -> {
+                        interval = part.substringAfter("INTERVAL=").toIntOrNull()
+                    }
+                }
+            }
+
+            // If no frequency found, invalid recurrence
+            if (frequency == null) return Pair(null, null)
+
+            // Map frequency to our unit format
+            val unit = when (frequency) {
+                "DAILY" -> "day"
+                "WEEKLY" -> "week"
+                "MONTHLY" -> "month"
+                else -> return Pair(null, null) // Unsupported frequency
+            }
+
+            // Default interval is 1 if not specified
+            val finalInterval = interval ?: 1
+
+            return Pair(finalInterval, unit)
         } catch (e: Exception) {
-            null
+            return Pair(null, null)
         }
     }
 
@@ -147,20 +220,61 @@ class NoteImportParser {
 
     /**
      * Detect format from first bytes of file.
-     * Returns "json", "html", or "unknown"
+     * Returns "zip", "json", "html", or "unknown"
      */
     fun detectFormat(inputStream: InputStream): String {
         val buffer = inputStream.buffered()
         buffer.mark(100)
-        val firstBytes = buffer.reader().use { it.readText().take(100).trim() }
+        val firstBytes = buffer.readBytes().take(4)
+        buffer.reset()
+
+        // Check for ZIP magic bytes: PK\x03\x04
+        if (firstBytes.size >= 4 && firstBytes[0].toInt() == 0x50 && firstBytes[1].toInt() == 0x4B &&
+            ((firstBytes[2] == 0x03.toByte()) && (firstBytes[3] == 0x04.toByte()))) {
+            return "zip"
+        }
+
+        val textStart = buffer.reader().use { it.readText().take(100).trim() }
         buffer.reset()
 
         return when {
-            firstBytes.startsWith("{") -> "json"
-            firstBytes.startsWith("<") && firstBytes.lowercase().contains("html") -> "html"
-            firstBytes.startsWith("<") -> "html"
+            textStart.startsWith("{") -> "json"
+            textStart.startsWith("<") && textStart.lowercase().contains("html") -> "html"
+            textStart.startsWith("<") -> "html"
             else -> "unknown"
         }
+    }
+
+    /**
+     * Parse ZIP file containing JSON/HTML exports from Google Takeout.
+     * Extracts all JSON/HTML files and parses them.
+     */
+    private fun parseZip(inputStream: InputStream): List<Note> {
+        val notes = mutableListOf<Note>()
+        try {
+            ZipInputStream(inputStream).use { zipInputStream ->
+                var entry: ZipEntry? = zipInputStream.nextEntry
+                while (entry != null) {
+                    if (!entry.isDirectory && (entry.name.endsWith(".json", ignoreCase = true) ||
+                        entry.name.endsWith(".html", ignoreCase = true) ||
+                        entry.name.endsWith(".htm", ignoreCase = true))) {
+
+                        val entryData = zipInputStream.readBytes()
+                        val entryStream = entryData.inputStream()
+
+                        when {
+                            entry.name.endsWith(".json", ignoreCase = true) -> notes.addAll(parseJson(entryStream))
+                            entry.name.endsWith(".html", ignoreCase = true) || entry.name.endsWith(".htm", ignoreCase = true) -> notes.addAll(parseHtml(entryStream))
+                        }
+                    }
+                    zipInputStream.closeEntry()
+                    entry = zipInputStream.nextEntry
+                }
+            }
+        } catch (e: Exception) {
+            return emptyList()
+        }
+        return notes
     }
 
     /**
@@ -169,6 +283,7 @@ class NoteImportParser {
     suspend fun parse(inputStream: InputStream): List<Note> {
         val format = detectFormat(inputStream)
         return when (format) {
+            "zip" -> parseZip(inputStream)
             "json" -> parseJson(inputStream)
             "html" -> parseHtml(inputStream)
             else -> emptyList()

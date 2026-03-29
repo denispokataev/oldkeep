@@ -267,7 +267,6 @@ reminderRecurrenceUnit = note.reminderRecurrenceUnit,
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "*/*"
-            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/html", "text/plain"))
         }
         importLauncher.launch(intent)
     }

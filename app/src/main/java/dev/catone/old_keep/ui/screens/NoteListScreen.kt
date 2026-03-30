@@ -209,26 +209,9 @@ fun NoteListScreen(
                                         NoteCard(
                                             note = noteUiModel,
                                             onClick = { onNoteClick(note.id) },
-                                            modifier = Modifier.weight(1f),
+                                            modifier = if (isSearching) Modifier.weight(1f) else Modifier.weight(1f).longPressDraggableHandle(onDragStarted = {}, onDragStopped = {}).clearAndSetSemantics { },
                                             interactionSource = interactionSource
                                         )
-                                        if (!isSearching) {
-                                            IconButton(
-                                                onClick = {},
-                                                modifier = Modifier
-                                                    .longPressDraggableHandle(
-                                                        onDragStarted = {},
-                                                        onDragStopped = {}
-                                                    )
-                                                    .clearAndSetSemantics { },
-                                                interactionSource = interactionSource
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Filled.DragHandle,
-                                                    contentDescription = "Reorder note"
-                                                )
-                                            }
-                                        }
                                     }
                                 }
                             }

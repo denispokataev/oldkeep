@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.launch
 import dev.catone.old_keep.data.BackupManager
 import dev.catone.old_keep.data.NoteImportParser
@@ -131,6 +132,12 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // Check if launched from notification - if so, navigate to note edit
+        intent.getStringExtra("note_id")?.let { noteId ->
+            currentNoteId = noteId
+            currentScreen = Screen.EDIT
+        }
+
         setContent {
             val viewModel: NoteViewModel = hiltViewModel()
             pendingViewModel = viewModel
@@ -216,6 +223,13 @@ reminderRecurrenceUnit = note.reminderRecurrenceUnit,
                             val currentNoteState = viewModel.currentNote.collectAsStateWithLifecycle()
                             val currentNote = currentNoteState.value
                             val hasAlarmPermissionState = viewModel.hasAlarmPermission.collectAsStateWithLifecycle()
+
+                            // Load note when currentNoteId is set (including from notification)
+                            LaunchedEffect(currentNoteId) {
+                                currentNoteId?.let { noteId ->
+                                    viewModel.loadNote(noteId)
+                                }
+                            }
 
                             NoteEditorScreen(
                                 noteId = currentNoteId,

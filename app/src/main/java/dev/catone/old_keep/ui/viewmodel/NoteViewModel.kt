@@ -9,6 +9,7 @@ import dev.catone.old_keep.data.BackupManager
 import dev.catone.old_keep.data.DatabaseEncryptionManager
 import dev.catone.old_keep.data.Note
 import dev.catone.old_keep.data.NoteRepository
+import dev.catone.old_keep.data.NotificationSettings
 import dev.catone.old_keep.services.ReminderScheduler
 import java.io.IOException
 import java.util.UUID
@@ -30,6 +31,7 @@ constructor(
     private val reminderScheduler: ReminderScheduler,
     private val backupManager: BackupManager,
     private val databaseEncryptionManager: DatabaseEncryptionManager,
+    private val notificationSettings: NotificationSettings,
 ) : AndroidViewModel(application) {
 
     // Current note being edited
@@ -49,6 +51,9 @@ constructor(
     // Encryption status
     private val _isEncrypted = MutableStateFlow(false)
     val isEncrypted: StateFlow<Boolean> = _isEncrypted.asStateFlow()
+
+    // Notification privacy status
+    val areNotificationsPublic: Flow<Boolean> = notificationSettings.areNotificationsPublic
 
     init {
         // Check permission on init
@@ -328,5 +333,10 @@ constructor(
         } else {
             databaseEncryptionManager.enableEncryption().getOrThrow()
         }
+    }
+
+    /** Sets notification privacy level. */
+    fun setNotificationsPublic(isPublic: Boolean) {
+        viewModelScope.launch { notificationSettings.setNotificationsPublic(isPublic) }
     }
 }

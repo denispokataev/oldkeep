@@ -25,6 +25,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
 import dev.catone.old_keep.data.NoteImportParser
+import dev.catone.old_keep.data.NotificationSettings
+import dev.catone.old_keep.receivers.ReminderReceiver
 import dev.catone.old_keep.ui.screens.NoteEditorScreen
 import dev.catone.old_keep.ui.screens.NoteListScreen
 import dev.catone.old_keep.ui.screens.NoteUiModel
@@ -163,6 +165,9 @@ class MainActivity : ComponentActivity() {
             val viewModel: NoteViewModel = hiltViewModel()
             pendingViewModel = viewModel
 
+            // Initialize ReminderReceiver with notification settings
+            ReminderReceiver.setNotificationSettings(NotificationSettings(application))
+
             val lastDeletedNote = viewModel.lastDeletedNote.collectAsStateWithLifecycle()
             val isEncrypted by
                 viewModel.isEncrypted.collectAsStateWithLifecycle(initialValue = false)
@@ -238,6 +243,13 @@ class MainActivity : ComponentActivity() {
                                 onClearDeleteBackup = { viewModel.clearDeleteBackup() },
                                 isEncrypted = isEncrypted,
                                 onToggleEncryption = suspend { viewModel.toggleEncryption() },
+                                areNotificationsPublic =
+                                    viewModel.areNotificationsPublic
+                                        .collectAsStateWithLifecycle(initialValue = false)
+                                        .value,
+                                onNotificationPrivacyChange = { isPublic ->
+                                    viewModel.setNotificationsPublic(isPublic)
+                                },
                             )
                         }
                         Screen.EDIT -> {

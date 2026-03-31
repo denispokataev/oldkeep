@@ -14,8 +14,10 @@ import androidx.core.content.ContextCompat
 import dev.catone.old_keep.R
 import dev.catone.old_keep.data.AppDatabase
 import dev.catone.old_keep.data.Note
+import dev.catone.old_keep.data.NotificationSettings
 import dev.catone.old_keep.services.ReminderScheduler
 import dev.catone.old_keep.ui.MainActivity
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -27,6 +29,14 @@ import kotlinx.coroutines.runBlocking
  * - Notification permission denied → log, no notification
  */
 class ReminderReceiver : BroadcastReceiver() {
+
+    companion object {
+        private lateinit var notificationSettings: NotificationSettings
+
+        fun setNotificationSettings(settings: NotificationSettings) {
+            notificationSettings = settings
+        }
+    }
 
     override fun onReceive(context: Context, intent: Intent) {
         val noteId =
@@ -86,7 +96,7 @@ class ReminderReceiver : BroadcastReceiver() {
         // Create notification channel if needed
         createNotificationChannel(context, channelId)
 
-        // Build notification
+        // Build notification with privacy based on user setting
         val clickIntent =
             Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
@@ -100,7 +110,7 @@ class ReminderReceiver : BroadcastReceiver() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
 
-        val notification =
+        val builder =
             NotificationCompat.Builder(context, channelId)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(title)
@@ -109,7 +119,25 @@ class ReminderReceiver : BroadcastReceiver() {
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setContentIntent(pendingIntent)
                 .setAutoCancel(true)
-                .build()
+
+        // Apply privacy settings based on user preference
+        runBlocking {
+            val areNotificationsPublic = notificationSettings.areNotificationsPublic.first()
+            if (areNotificationsPublic) {
+                builder.setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            } else {
+                builder.setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                builder.setPublicVersion(
+                    NotificationCompat.Builder(context, channelId)
+                        .setSmallIcon(R.drawable.ic_notification)
+                        .setContentTitle("Reminder")
+                        .setContentText("Tap to view your reminder")
+                        .build()
+                )
+            }
+        }
+
+        val notification = builder.build()
 
         val notificationManager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager

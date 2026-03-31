@@ -18,6 +18,8 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -76,6 +78,8 @@ fun NoteListScreen(
     isEncrypted: Boolean = false,
     onEncryptionActionRequest: () -> Unit = {},
     onToggleEncryption: suspend () -> Unit = {},
+    areNotificationsPublic: Boolean = false,
+    onNotificationPrivacyChange: (Boolean) -> Unit = {},
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -133,6 +137,11 @@ fun NoteListScreen(
                     },
                     isEncrypted = isEncrypted,
                     onToggleEncryption = { showEncryptionDialog = true },
+                    areNotificationsPublic = areNotificationsPublic,
+                    onNotificationPrivacyChange = { isPublic ->
+                        onNotificationPrivacyChange(isPublic)
+                        scope.launch { drawerState.close() }
+                    },
                 )
             }
         },
@@ -337,6 +346,8 @@ private fun DrawerContent(
     onRestoreFromLocalFile: () -> Unit,
     isEncrypted: Boolean,
     onToggleEncryption: () -> Unit,
+    areNotificationsPublic: Boolean,
+    onNotificationPrivacyChange: (Boolean) -> Unit,
 ) {
     Column(modifier = Modifier.padding(16.dp)) {
         Text(
@@ -379,6 +390,24 @@ private fun DrawerContent(
             },
             selected = false,
             onClick = onToggleEncryption,
+        )
+
+        NavigationDrawerItem(
+            label = {
+                Text(
+                    if (areNotificationsPublic) "Make notifications private"
+                    else "Make notifications public"
+                )
+            },
+            icon = {
+                if (areNotificationsPublic) {
+                    Icon(Icons.Filled.Visibility, contentDescription = "Public notifications")
+                } else {
+                    Icon(Icons.Filled.VisibilityOff, contentDescription = "Private notifications")
+                }
+            },
+            selected = false,
+            onClick = { onNotificationPrivacyChange(!areNotificationsPublic) },
         )
     }
 }

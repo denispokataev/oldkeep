@@ -22,6 +22,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -77,6 +79,7 @@ fun NoteListScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    val focusRequester = remember { FocusRequester() }
 
     // Reorderable state
     val notesState = remember { mutableStateListOf<Note>() }
@@ -152,13 +155,19 @@ fun NoteListScreen(
             ) { padding ->
                 Column(modifier = Modifier.padding(padding)) {
                     if (isSearching) {
+                        LaunchedEffect(isSearching) {
+                            if (isSearching) {
+                                focusRequester.requestFocus()
+                            }
+                        }
                         OutlinedTextField(
                             value = searchQuery,
                             onValueChange = onSearchQueryChange,
                             placeholder = { Text("Search notes...") },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(16.dp),
+                                .padding(16.dp)
+                                .focusRequester(focusRequester),
                             leadingIcon = {
                                 Icon(Icons.Default.Search, contentDescription = null)
                             },

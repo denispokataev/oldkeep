@@ -2,6 +2,7 @@ package dev.catone.old_keep.data
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
 import javax.inject.Inject
@@ -25,6 +26,15 @@ class BackupManager @Inject constructor(@ApplicationContext private val context:
 
         // Database version for compatibility checking - must match AppDatabase version
         val DATABASE_VERSION = 3
+
+        // Security: Maximum backup file size (50MB)
+        const val MAX_BACKUP_SIZE_BYTES = 50L * 1024L * 1024L // 50MB
+
+        // Validation limits
+        const val MAX_TITLE_LENGTH = 10000
+        const val MAX_CONTENT_LENGTH = 1000000 // 1MB
+        const val MIN_TIMESTAMP_YEAR = 1970
+        const val MAX_TIMESTAMP_YEAR = 2100
     }
 
     /**
@@ -92,9 +102,31 @@ class BackupManager @Inject constructor(@ApplicationContext private val context:
     suspend fun restoreFromFile(uri: Uri): Result<List<Note>> =
         withContext(Dispatchers.IO) {
             try {
+                // Check file size before processing (if available)
                 val inputStream =
                     context.contentResolver.openInputStream(uri)
                         ?: throw IOException("Failed to open input stream")
+
+                // Try to get file size for validation
+                try {
+                    val cursor = context.contentResolver.query(uri, null, null, null, null)
+                    cursor?.use { cur ->
+                        val sizeIndex = cur.getColumnIndex("_size")
+                        if (sizeIndex >= 0 && cur.moveToFirst()) {
+                            val size = cur.getLong(sizeIndex)
+                            if (size > MAX_BACKUP_SIZE_BYTES) {
+                                return@withContext Result.failure(
+                                    IOException(
+                                        "Backup file too large. Maximum allowed size is ${MAX_BACKUP_SIZE_BYTES / (1024 * 1024)}MB"
+                                    )
+                                )
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    // If size check fails, continue anyway (it's just a safeguard)
+                    Log.w("BackupManager", "Could not check backup file size: ${e.message}")
+                }
 
                 inputStream.use { stream ->
                     val jsonString = stream.bufferedReader().use { it.readText() }
@@ -112,6 +144,8 @@ class BackupManager @Inject constructor(@ApplicationContext private val context:
 
                     val notesArray = rootObj.getJSONArray("notes")
                     val notes = mutableListOf<Note>()
+                    val validationErrors = mutableListOf<String>()
+
                     for (i in 0 until notesArray.length()) {
                         val noteObj = notesArray.getJSONObject(i)
                         val note =
@@ -137,8 +171,26 @@ class BackupManager @Inject constructor(@ApplicationContext private val context:
                                     else noteObj.getString("color"),
                                 archived = noteObj.optBoolean("archived", false),
                             )
+
+                        // Validate note data
+                        val validationError = validateNote(note, i + 1)
+                        if (validationError != null) {
+                            validationErrors.add(validationError)
+                            // Skip this note but continue processing others
+                            continue
+                        }
+
                         notes.add(note)
                     }
+
+                    // Return warnings if some notes were skipped due to validation
+                    if (validationErrors.isNotEmpty()) {
+                        val warningMessage = validationErrors.joinToString("; ")
+                        Log.w("BackupManager", "Validation warnings: $warningMessage")
+                        // We could consider returning a partial success with warnings
+                        // For now, still succeed but filtered notes
+                    }
+
                     Result.success(notes)
                 }
             } catch (e: Exception) {
@@ -160,5 +212,42 @@ class BackupManager @Inject constructor(@ApplicationContext private val context:
         } catch (e: Exception) {
             "backup"
         }
+    }
+
+    /** Validate a note's data. Returns null if valid, error message if invalid. */
+    private fun validateNote(note: Note, lineNum: Int): String? {
+        // Validate title length
+        if (note.title.length > MAX_TITLE_LENGTH) {
+            return "Note at index $lineNum: title exceeds maximum length of $MAX_TITLE_LENGTH characters"
+        }
+
+        // Validate content length
+        if (note.content.length > MAX_CONTENT_LENGTH) {
+            return "Note at index $lineNum: content exceeds maximum length of $MAX_CONTENT_LENGTH characters"
+        }
+
+        // Validate timestamps
+        val currentTime = System.currentTimeMillis()
+        val oneYearAhead = currentTime + 365L * 24 * 60 * 60 * 1000
+        val fiftyYearsAgo = currentTime - 50L * 365 * 24 * 60 * 60 * 1000
+
+        // Check createdAt (allow some reasonable range)
+        if (note.createdAt < fiftyYearsAgo || note.createdAt > oneYearAhead) {
+            return "Note at index $lineNum: createdAt is out of reasonable range"
+        }
+
+        // Check updatedAt
+        if (note.updatedAt < fiftyYearsAgo || note.updatedAt > oneYearAhead) {
+            return "Note at index $lineNum: updatedAt is out of reasonable range"
+        }
+
+        // Check reminderTime if present
+        note.reminderTime?.let { reminder ->
+            if (reminder < currentTime - 24L * 60 * 60 * 1000 || reminder > oneYearAhead) {
+                return "Note at index $lineNum: reminderTime is out of reasonable range"
+            }
+        }
+
+        return null
     }
 }

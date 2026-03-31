@@ -219,7 +219,7 @@ constructor(
      */
     suspend fun backupToLocalFile(uri: Uri): Result<String> {
         return try {
-            val notes = repository.allNotes.first()
+            val notes = repository.getAllNotesIncludingArchived()
             backupManager.backupToFile(notes, uri)
         } catch (e: Exception) {
             Result.failure(e)

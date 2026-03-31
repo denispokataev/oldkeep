@@ -38,4 +38,7 @@ class NoteRepository @Inject constructor(private val noteDao: NoteDao) {
     suspend fun updateNotes(notes: List<Note>) {
         noteDao.updateNotes(notes)
     }
+
+    /** Get all notes including archived (for backups, exports) */
+    suspend fun getAllNotesIncludingArchived(): List<Note> = noteDao.getAllNotes()
 }

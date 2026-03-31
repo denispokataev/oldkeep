@@ -2,6 +2,8 @@ package dev.catone.old_keep.data
 
 import android.util.Log
 import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.text.SimpleDateFormat
 import java.util.*
@@ -20,6 +22,15 @@ import org.jsoup.nodes.Document
 class NoteImportParser {
     companion object {
         private const val TAG = "NoteImportParser"
+
+        // Security: Maximum backup file size (50MB total)
+        const val MAX_BACKUP_SIZE_BYTES = 50L * 1024L * 1024L // 50MB
+
+        // Maximum size for a single entry within the ZIP (10MB)
+        const val MAX_ENTRY_SIZE_BYTES = 10L * 1024L * 1024L // 10MB
+
+        // Buffer size for reading streams (8KB) - must be Int for ByteArray
+        const val BUFFER_SIZE = 8192
     }
 
     // Data class for recurrence schedule from Tasks.json
@@ -36,7 +47,7 @@ class NoteImportParser {
     fun parseJson(inputStream: InputStream): List<Note> {
         val jsonString = inputStream.bufferedReader().use { it.readText() }
         val jsonObject = JSONObject(jsonString)
-        return parseJsonNotes(jsonObject)
+        return parseJsonNotes(jsonObject).filter { isNoteValid(it) }
     }
 
     /**
@@ -47,7 +58,7 @@ class NoteImportParser {
         try {
             val htmlString = inputStream.bufferedReader().use { it.readText() }
             val document = Jsoup.parse(htmlString)
-            parseHtmlNotes(document)
+            parseHtmlNotes(document).filter { isNoteValid(it) }
         } catch (e: Exception) {
             emptyList()
         }
@@ -551,10 +562,15 @@ class NoteImportParser {
      * and parses them, grouping by base filename. For each note (identified by base name),
      * prioritizes JSON over HTML. Additionally, processes Takeout/Tasks/Tasks.json to resolve
      * recurrence schedules linked via note tasks field.
+     *
+     * @throws IOException if the backup exceeds size limits or contains suspiciously large entries
      */
     private fun parseZip(inputStream: InputStream): List<Note> {
         val notes = mutableListOf<Note>()
         try {
+            // Track total uncompressed size for security
+            var totalUncompressedSize = 0L
+
             // First pass: collect all entries and group by base name (filename without extension)
             val jsonEntries = mutableMapOf<String, ByteArray>() // baseName -> file data
             val htmlEntries = mutableMapOf<String, ByteArray>() // baseName -> file data
@@ -569,37 +585,77 @@ class NoteImportParser {
                         val entryName = entry.name
                         val baseName = getBaseName(entryName)
 
+                        // Check entry size if available (uncompressed size)
+                        val entrySize = entry.size
+                        if (entrySize > 0 && entrySize > MAX_ENTRY_SIZE_BYTES) {
+                            Log.w(
+                                TAG,
+                                "Skipping entry ${entry.name}: too large (${entrySize} bytes)",
+                            )
+                            // Must still consume bytes to move to next entry
+                            consumeStreamSafely(zipInputStream, MAX_ENTRY_SIZE_BYTES)
+                            zipInputStream.closeEntry()
+                            entry = zipInputStream.nextEntry
+                            continue
+                        }
+
+                        // Check total size before adding
+                        if (
+                            totalUncompressedSize +
+                                (entrySize.takeIf { it > 0 } ?: BUFFER_SIZE.toLong()) >
+                                MAX_BACKUP_SIZE_BYTES
+                        ) {
+                            Log.w(TAG, "Backup exceeds total size limit at entry ${entry.name}")
+                            throw IOException(
+                                "Backup file too large (exceeds ${MAX_BACKUP_SIZE_BYTES / (1024 * 1024)}MB)"
+                            )
+                        }
+
                         // Check for Tasks.json
                         if (entryName.endsWith("Tasks/Tasks.json", ignoreCase = true)) {
-                            tasksJsonData = zipInputStream.readBytes()
-                        } else
+                            tasksJsonData = readEntryWithLimit(zipInputStream, MAX_ENTRY_SIZE_BYTES)
+                            totalUncompressedSize += tasksJsonData?.size ?: 0
+                        } else {
                             when {
                                 !entryName.lowercase().startsWith("takeout/keep/") -> {
                                     // Ignore other directories, but must consume bytes to move to
                                     // next entry
-                                    zipInputStream.readBytes().size
+                                    totalUncompressedSize +=
+                                        consumeStreamSafely(zipInputStream, MAX_ENTRY_SIZE_BYTES)
                                 }
                                 entryName.endsWith(".json", ignoreCase = true) -> {
-                                    jsonEntries[baseName] = zipInputStream.readBytes()
+                                    val data =
+                                        readEntryWithLimit(zipInputStream, MAX_ENTRY_SIZE_BYTES)
+                                    totalUncompressedSize += data.size
+                                    jsonEntries[baseName] = data
                                 }
                                 entryName.endsWith(".html", ignoreCase = true) ||
                                     entryName.endsWith(".htm", ignoreCase = true) -> {
                                     // Only store HTML if we don't already have JSON for this base
                                     // name
                                     if (!jsonEntries.containsKey(baseName)) {
-                                        htmlEntries[baseName] = zipInputStream.readBytes()
+                                        val data =
+                                            readEntryWithLimit(zipInputStream, MAX_ENTRY_SIZE_BYTES)
+                                        totalUncompressedSize += data.size
+                                        htmlEntries[baseName] = data
                                     } else {
                                         // JSON exists for this note, skip HTML but must consume
                                         // bytes
-                                        zipInputStream.readBytes().size
+                                        totalUncompressedSize +=
+                                            consumeStreamSafely(
+                                                zipInputStream,
+                                                MAX_ENTRY_SIZE_BYTES,
+                                            )
                                     }
                                 }
                                 else -> {
                                     // Ignore other file types, but must consume bytes to move to
                                     // next entry
-                                    zipInputStream.readBytes().size
+                                    totalUncompressedSize +=
+                                        consumeStreamSafely(zipInputStream, MAX_ENTRY_SIZE_BYTES)
                                 }
                             }
+                        }
                     }
                     zipInputStream.closeEntry()
                     entry = zipInputStream.nextEntry
@@ -649,11 +705,58 @@ class NoteImportParser {
                 val htmlNotes = parseHtml(data.inputStream())
                 notes.addAll(htmlNotes)
             }
+        } catch (e: IOException) {
+            // Re-throw size limit violations
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "parseZip: Exception during parsing", e)
             return emptyList()
         }
-        return notes
+        return notes.filter { isNoteValid(it) }
+    }
+
+    /**
+     * Read an entry from the ZIP stream with a size limit. Throws IOException if the entry exceeds
+     * the limit. Returns the read bytes.
+     */
+    @Throws(IOException::class)
+    private fun readEntryWithLimit(zipInputStream: ZipInputStream, maxSize: Long): ByteArray {
+        val buffer = ByteArray(BUFFER_SIZE)
+        val output = ByteArrayOutputStream()
+        var totalRead = 0L
+
+        while (true) {
+            if (totalRead >= maxSize) {
+                throw IOException("Entry exceeds maximum size of ${maxSize / (1024 * 1024)}MB")
+            }
+            val bytesRead = zipInputStream.read(buffer)
+            if (bytesRead == -1) break
+            output.write(buffer, 0, bytesRead)
+            totalRead += bytesRead
+        }
+
+        return output.toByteArray()
+    }
+
+    /**
+     * Consume and discard bytes from the stream to safely move to the next entry. Returns the
+     * number of bytes consumed (capped at maxSize).
+     */
+    private fun consumeStreamSafely(zipInputStream: ZipInputStream, maxSize: Long): Long {
+        val buffer = ByteArray(BUFFER_SIZE)
+        var totalConsumed = 0L
+
+        try {
+            while (totalConsumed < maxSize) {
+                val bytesRead = zipInputStream.read(buffer)
+                if (bytesRead == -1) break
+                totalConsumed += bytesRead
+            }
+        } catch (e: Exception) {
+            // Ignore errors while discarding
+        }
+
+        return totalConsumed
     }
 
     /**
@@ -668,6 +771,26 @@ class NoteImportParser {
         } else {
             path
         }
+    }
+
+    /** Validate a note's data against security constraints. Returns true if the note is valid. */
+    private fun isNoteValid(note: Note): Boolean {
+        // Use BackupManager's validation constants
+        if (note.title.length > BackupManager.MAX_TITLE_LENGTH) return false
+        if (note.content.length > BackupManager.MAX_CONTENT_LENGTH) return false
+
+        val now = System.currentTimeMillis()
+        val fiftyYearsAgo = now - 50L * 365 * 24 * 60 * 60 * 1000
+        val oneYearAhead = now + 365L * 24 * 60 * 60 * 1000
+
+        if (note.createdAt < fiftyYearsAgo || note.createdAt > oneYearAhead) return false
+        if (note.updatedAt < fiftyYearsAgo || note.updatedAt > oneYearAhead) return false
+
+        note.reminderTime?.let { reminder ->
+            if (reminder < fiftyYearsAgo || reminder > oneYearAhead) return false
+        }
+
+        return true
     }
 
     /** Smart parse - auto-detects format and parses accordingly. */

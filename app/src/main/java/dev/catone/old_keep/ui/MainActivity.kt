@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.launch
 import dev.catone.old_keep.data.BackupManager
@@ -150,6 +151,7 @@ class MainActivity : ComponentActivity() {
             pendingViewModel = viewModel
 
             val lastDeletedNote = viewModel.lastDeletedNote.collectAsStateWithLifecycle()
+val isEncrypted by viewModel.isEncrypted.collectAsStateWithLifecycle(initialValue = false)
 
             OldKeepTheme {
                 Surface(
@@ -223,7 +225,9 @@ reminderRecurrenceUnit = note.reminderRecurrenceUnit,
                                 },
                                 onClearDeleteBackup = {
                                     viewModel.clearDeleteBackup()
-                                }
+                                },
+                                isEncrypted = isEncrypted,
+                                onToggleEncryption = suspend { viewModel.toggleEncryption() },
                             )
                         }
                         Screen.EDIT -> {

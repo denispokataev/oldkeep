@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import net.sqlcipher.database.SupportFactory
 
 /**
  * App Room Database.
@@ -22,18 +23,42 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         @Volatile private var INSTANCE: AppDatabase? = null
 
-        fun getDatabase(context: Context): AppDatabase {
+        /**
+         * Get the singleton database instance.
+         * @param context Application context
+         * @param passphrase Optional passphrase for encrypted database (null for unencrypted)
+         */
+        @JvmStatic
+        fun getDatabase(context: Context, passphrase: ByteArray? = null): AppDatabase {
             return INSTANCE ?: synchronized(this) {
-                val instance = Room.databaseBuilder(
-                    context.applicationContext,
-                    AppDatabase::class.java,
-                    "oldkeep_database"
-                )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
-                    .build()
-                INSTANCE = instance
-                instance
+                INSTANCE ?: build(context, passphrase).also { INSTANCE = it }
             }
+        }
+
+        /**
+         * Build a new database instance with the given passphrase.
+         * Does not cache in INSTANCE.
+         */
+        fun build(context: Context, passphrase: ByteArray?): AppDatabase {
+            val builder = Room.databaseBuilder(
+                context.applicationContext,
+                AppDatabase::class.java,
+                "oldkeep_database"
+            )
+            if (passphrase != null) {
+                builder.openHelperFactory(SupportFactory(passphrase))
+            }
+            builder.addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            return builder.build()
+        }
+
+        fun clearInstance() {
+            INSTANCE?.close()
+            INSTANCE = null
+        }
+
+        fun setInstance(db: AppDatabase) {
+            INSTANCE = db
         }
     }
 }

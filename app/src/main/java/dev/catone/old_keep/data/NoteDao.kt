@@ -56,4 +56,10 @@ interface NoteDao {
 
     @Update
     suspend fun updateNotes(notes: List<Note>)
+
+    @Query("SELECT * FROM notes")
+    suspend fun getAllNotes(): List<Note>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(notes: List<Note>)
 }

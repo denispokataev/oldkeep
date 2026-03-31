@@ -3,6 +3,8 @@ package dev.catone.old_keep.ui.screens
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -18,7 +20,11 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material3.*
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,12 +80,18 @@ fun NoteListScreen(
     onUndoDelete: () -> Unit = {},
     onClearDeleteBackup: () -> Unit = {},
     onBackupToLocalFile: () -> Unit = {},
-    onRestoreFromLocalFile: () -> Unit = {}
+    onRestoreFromLocalFile: () -> Unit = {},
+    isEncrypted: Boolean = false,
+    onEncryptionActionRequest: () -> Unit = {},
+    onToggleEncryption: suspend () -> Unit = {}
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val focusRequester = remember { FocusRequester() }
+    // Encryption UI state
+    var showEncryptionDialog by remember { mutableStateOf(false) }
+    var isEncrypting by remember { mutableStateOf(false) }
 
     // Reorderable state
     val notesState = remember { mutableStateListOf<Note>() }
@@ -124,6 +136,10 @@ fun NoteListScreen(
                     onRestoreFromLocalFile = {
                         onRestoreFromLocalFile()
                         scope.launch { drawerState.close() }
+                    },
+                    isEncrypted = isEncrypted,
+                    onToggleEncryption = {
+                        showEncryptionDialog = true
                     }
                 )
             }
@@ -239,13 +255,79 @@ fun NoteListScreen(
             }
         }
     )
+    // Encryption confirmation dialog
+    if (showEncryptionDialog) {
+        AlertDialog(
+            onDismissRequest = { showEncryptionDialog = false },
+            title = { Text(if (isEncrypted) "Decrypt notes?" else "Encrypt notes?") },
+            text = {
+                if (isEncrypted) {
+                    Text("Decrypting will remove encryption and notes will be stored unencrypted on this device.")
+                } else {
+                    Text("Encrypted notes will not be backed up to cloud and will not be restored on new device.")
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showEncryptionDialog = false
+                        isEncrypting = true
+                        scope.launch {
+                            try {
+                                onToggleEncryption()
+                                snackbarHostState.showSnackbar(
+                                    message = "Encryption ${if (isEncrypted) "removed" else "enabled"} successfully. Please restart the app for changes to take effect."
+                                )
+                            } catch (e: Exception) {
+                                snackbarHostState.showSnackbar("Failed: ${e.message ?: "Unknown error"}")
+                            } finally {
+                                isEncrypting = false
+                            }
+                        }
+                    }
+                ) {
+                    Text("Confirm")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEncryptionDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (isEncrypting) {
+        Dialog(
+            onDismissRequest = { },
+            properties = DialogProperties(dismissOnClickOutside = false, dismissOnBackPress = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(100.dp)
+                    .background(MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(8.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(modifier = Modifier.size(48.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = if (isEncrypted) "Encrypting..." else "Decrypting...",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
 private fun DrawerContent(
     onImportFromKeep: () -> Unit,
     onBackupToLocalFile: () -> Unit,
-    onRestoreFromLocalFile: () -> Unit
+    onRestoreFromLocalFile: () -> Unit,
+    isEncrypted: Boolean,
+    onToggleEncryption: () -> Unit
 ) {
     Column(modifier = Modifier.padding(16.dp)) {
         Text(
@@ -273,6 +355,19 @@ private fun DrawerContent(
             icon = { Icon(Icons.Default.Refresh, contentDescription = null) },
             selected = false,
             onClick = onImportFromKeep
+        )
+
+        NavigationDrawerItem(
+            label = { Text(if (isEncrypted) "Decrypt notes on device" else "Encrypt notes on device") },
+            icon = {
+                if (isEncrypted) {
+                    Icon(Icons.Filled.LockOpen, contentDescription = "Decrypt")
+                } else {
+                    Icon(Icons.Filled.Lock, contentDescription = "Encrypt")
+                }
+            },
+            selected = false,
+            onClick = onToggleEncryption
         )
     }
 }

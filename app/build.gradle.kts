@@ -71,6 +71,15 @@ dependencies {
  implementation("androidx.room:room-ktx:2.6.1")
  ksp("androidx.room:room-compiler:2.6.1")
 
+	// SQLCipher for encrypted database
+	implementation("net.zetetic:android-database-sqlcipher:4.5.4")
+
+	// DataStore for settings
+	implementation("androidx.datastore:datastore-preferences:1.0.0")
+
+	// Biometric authentication for key protection
+	implementation("androidx.biometric:biometric:1.1.0")
+
  // Hilt DI
  implementation("com.google.dagger:hilt-android:2.48.1")
  ksp("com.google.dagger:hilt-android-compiler:2.48.1")

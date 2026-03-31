@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.catone.old_keep.data.BackupManager
+import dev.catone.old_keep.data.DatabaseEncryptionManager
 import dev.catone.old_keep.data.Note
 import dev.catone.old_keep.data.NoteRepository
 import dev.catone.old_keep.services.ReminderScheduler
@@ -28,7 +29,8 @@ class NoteViewModel @Inject constructor(
  application: Application,
  private val repository: NoteRepository,
  private val reminderScheduler: ReminderScheduler,
- private val backupManager: BackupManager
+ private val backupManager: BackupManager,
+private val databaseEncryptionManager: DatabaseEncryptionManager
 ) : AndroidViewModel(application) {
 
  // Current note being edited
@@ -45,10 +47,19 @@ class NoteViewModel @Inject constructor(
  // Alarm permission status
  private val _hasAlarmPermission = MutableStateFlow(true)
  val hasAlarmPermission: StateFlow<Boolean> = _hasAlarmPermission.asStateFlow()
+ // Encryption status
+ private val _isEncrypted = MutableStateFlow(false)
+ val isEncrypted: StateFlow<Boolean> = _isEncrypted.asStateFlow()
 
  init {
  // Check permission on init
  _hasAlarmPermission.value = reminderScheduler.hasPermission()
+ // Observe encryption status
+ viewModelScope.launch {
+ databaseEncryptionManager.isEncrypted.collect { encrypted ->
+ _isEncrypted.value = encrypted
+ }
+ }
  }
 
  /**
@@ -168,6 +179,12 @@ class NoteViewModel @Inject constructor(
   */
  fun checkAlarmPermission() {
  _hasAlarmPermission.value = reminderScheduler.hasPermission()
+ // Observe encryption status
+ viewModelScope.launch {
+ databaseEncryptionManager.isEncrypted.collect { encrypted ->
+ _isEncrypted.value = encrypted
+ }
+ }
  }
 
  /**
@@ -303,4 +320,15 @@ class NoteViewModel @Inject constructor(
             }
         }
     }
+ /**
+  * Toggles encryption state. Enables if currently disabled, disables if enabled.
+  * This operation may take some time and will update the database instance.
+  */
+ suspend fun toggleEncryption() {
+if (_isEncrypted.value) {
+ databaseEncryptionManager.disableEncryption().getOrThrow()
+ } else {
+ databaseEncryptionManager.enableEncryption().getOrThrow()
+ }
+ }
 }

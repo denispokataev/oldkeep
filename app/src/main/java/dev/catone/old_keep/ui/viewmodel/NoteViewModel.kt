@@ -193,8 +193,19 @@ constructor(
         var imported = 0
         notes.forEach { note ->
             viewModelScope.launch {
-                repository.insertNote(note)
-                // Schedule reminder if present
+                val existing = repository.getNoteById(note.id)
+                if (existing != null) {
+                    // Cancel existing reminder if any
+                    if (existing.reminderTime != null) {
+                        reminderScheduler.cancel(existing.id)
+                    }
+                    // Update note but preserve position
+                    val noteToUpdate = note.copy(position = existing.position)
+                    repository.updateNote(noteToUpdate)
+                } else {
+                    repository.insertNote(note)
+                }
+                // Schedule reminder for the new/updated note
                 note.reminderTime?.let { reminderTime ->
                     val nextValidTime =
                         reminderScheduler.getNextValidReminderTime(

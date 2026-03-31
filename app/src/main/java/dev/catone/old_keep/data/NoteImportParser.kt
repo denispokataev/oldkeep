@@ -54,11 +54,11 @@ class NoteImportParser {
      * Parse HTML format from Google Keep Takeout. Returns list of parsed notes or empty list if
      * parsing fails.
      */
-    fun parseHtml(inputStream: InputStream): List<Note> =
+    fun parseHtml(inputStream: InputStream, baseName: String? = null): List<Note> =
         try {
             val htmlString = inputStream.bufferedReader().use { it.readText() }
             val document = Jsoup.parse(htmlString)
-            parseHtmlNotes(document).filter { isNoteValid(it) }
+            parseHtmlNotes(document, baseName).filter { isNoteValid(it) }
         } catch (e: Exception) {
             emptyList()
         }
@@ -127,9 +127,17 @@ class NoteImportParser {
             // Parse archived status
             val archived = noteObj.optBoolean("isArchived", false)
 
+            // Generate stable ID: prefer rawTaskId, else createdAtUsec, else random UUID
+            val noteId =
+                if (createdAtUsec > 0) {
+                    "keep_" + createdAtUsec.toString()
+                } else {
+                    UUID.randomUUID().toString()
+                }
+
             notes.add(
                 Note(
-                    id = UUID.randomUUID().toString(),
+                    id = noteId,
                     title = title.trim(),
                     content = content.trim(),
                     createdAt = createdAt,
@@ -338,9 +346,17 @@ class NoteImportParser {
                 // Parse archived status
                 val archived = noteObj.optBoolean("isArchived", false)
 
+                // Generate stable ID: prefer rawTaskId, else createdAtUsec, else random UUID
+                val noteId =
+                    if (createdAtUsec > 0) {
+                        "keep_" + createdAtUsec.toString()
+                    } else {
+                        UUID.randomUUID().toString()
+                    }
+
                 val note =
                     Note(
-                        id = UUID.randomUUID().toString(),
+                        id = noteId,
                         title = title.trim(),
                         content = content.trim(),
                         createdAt = createdAt,
@@ -360,7 +376,7 @@ class NoteImportParser {
         return notes
     }
 
-    private fun parseHtmlNotes(document: Document): List<Note> {
+    private fun parseHtmlNotes(document: Document, baseName: String? = null): List<Note> {
         val notes = mutableListOf<Note>()
 
         // Look for note containers
@@ -374,9 +390,12 @@ class NoteImportParser {
                 continue
             }
 
+            // Generate stable ID if baseName is available, else random
+            val id = baseName?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
+
             notes.add(
                 Note(
-                    id = UUID.randomUUID().toString(),
+                    id = id,
                     title = title.trim(),
                     content = content.trim(),
                     createdAt = System.currentTimeMillis(),
@@ -701,8 +720,8 @@ class NoteImportParser {
             }
 
             // Then parse HTML entries that don't have corresponding JSON
-            for ((_, data) in htmlToParse) {
-                val htmlNotes = parseHtml(data.inputStream())
+            for ((baseName, data) in htmlToParse) {
+                val htmlNotes = parseHtml(data.inputStream(), baseName = baseName)
                 notes.addAll(htmlNotes)
             }
         } catch (e: IOException) {

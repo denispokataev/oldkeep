@@ -68,6 +68,16 @@ fun NoteEditorScreen(
     var hasShownInitialPermissionCheck by remember { mutableStateOf(false) }
     var intervalInput by remember { mutableStateOf(recurrenceInterval.toString()) }
 
+    // Default to 1 hour ahead for new notes, otherwise use existing reminder time
+    val defaultDate = remember {
+        if (initialReminderTime == null) {
+            Date(System.currentTimeMillis() + 3600000) // 1 hour ahead
+        } else {
+            Date(reminderTime ?: System.currentTimeMillis())
+        }
+    }
+    var tempDate by remember { mutableStateOf<Date>(defaultDate) }
+
     // Sync mutable state with note data when it arrives (e.g., from notification tap)
     LaunchedEffect(
         noteId,
@@ -81,6 +91,8 @@ fun NoteEditorScreen(
             title = initialTitle
             content = initialContent
             reminderTime = initialReminderTime
+            // Sync tempDate with reminder time to display correct date/time in UI
+            initialReminderTime?.let { tempDate = Date(it) }
             recurrenceInterval = initialRecurrenceInterval ?: 1
             recurrenceUnit = initialRecurrenceUnit ?: "day"
             recurrenceType =
@@ -93,16 +105,6 @@ fun NoteEditorScreen(
             intervalInput = recurrenceInterval.toString()
         }
     }
-
-    // Default to 1 hour ahead for new notes, otherwise use existing reminder time
-    val defaultDate = remember {
-        if (initialReminderTime == null) {
-            Date(System.currentTimeMillis() + 3600000) // 1 hour ahead
-        } else {
-            Date(reminderTime ?: System.currentTimeMillis())
-        }
-    }
-    var tempDate by remember { mutableStateOf<Date>(defaultDate) }
     var lastSaved by remember { mutableStateOf<String>("") }
     var isSaving by remember { mutableStateOf(false) }
     // Single timer job for debounced save - reuses same timer instead of creating new ones

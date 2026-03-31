@@ -67,6 +67,19 @@ fun NoteEditorScreen(
   var hasShownInitialPermissionCheck by remember { mutableStateOf(false) }
   var intervalInput by remember { mutableStateOf(recurrenceInterval.toString()) }
 
+  // Sync mutable state with note data when it arrives (e.g., from notification tap)
+  LaunchedEffect(noteId, initialTitle, initialContent, initialReminderTime, initialRecurrenceInterval, initialRecurrenceUnit) {
+    if (noteId != null) {
+      title = initialTitle
+      content = initialContent
+      reminderTime = initialReminderTime
+      recurrenceInterval = initialRecurrenceInterval ?: 1
+      recurrenceUnit = initialRecurrenceUnit ?: "day"
+      recurrenceType = if (initialRecurrenceInterval == null || initialRecurrenceInterval == 1 && initialRecurrenceUnit == null) "Once" else "Every"
+      intervalInput = recurrenceInterval.toString()
+    }
+  }
+
   // Default to 1 hour ahead for new notes, otherwise use existing reminder time
   val defaultDate = remember {
     if (initialReminderTime == null) {

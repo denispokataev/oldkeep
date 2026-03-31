@@ -1,6 +1,7 @@
 package dev.catone.old_keep.ui.viewmodel
 
 import android.app.Application
+import dev.catone.old_keep.data.DatabaseEncryptionManager
 import dev.catone.old_keep.data.Note
 import dev.catone.old_keep.data.NoteRepository
 import dev.catone.old_keep.services.ReminderScheduler
@@ -27,6 +28,7 @@ class NoteViewModelTest {
     private lateinit var repository: NoteRepository
     private lateinit var reminderScheduler: ReminderScheduler
     private lateinit var backupManager: dev.catone.old_keep.data.BackupManager
+    private lateinit var databaseEncryptionManager: DatabaseEncryptionManager
     private lateinit var viewModel: NoteViewModel
     private val testDispatcher = StandardTestDispatcher()
 
@@ -40,6 +42,7 @@ class NoteViewModelTest {
         repository = mock()
         reminderScheduler = mock()
         backupManager = mock()
+        databaseEncryptionManager = mock()
 
         // Stub repository.allNotes to return empty flow (init block reads this)
         whenever(repository.allNotes).thenReturn(flowOf(emptyList()))
@@ -47,8 +50,11 @@ class NoteViewModelTest {
         // Stub reminderScheduler.hasPermission() to return true (init block calls this)
         whenever(reminderScheduler.hasPermission()).thenReturn(true)
 
+        // Stub encryption manager's isEncrypted flow
+        whenever(databaseEncryptionManager.isEncrypted).thenReturn(flowOf(false))
+
         // Create ViewModel after stubbing
-        viewModel = NoteViewModel(application, repository, reminderScheduler, backupManager)
+        viewModel = NoteViewModel(application, repository, reminderScheduler, backupManager, databaseEncryptionManager)
     }
 
     @Test

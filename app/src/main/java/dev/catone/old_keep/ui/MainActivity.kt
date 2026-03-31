@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.ComponentActivity
@@ -43,6 +44,10 @@ import java.io.InputStreamReader
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+
+    companion object {
+        private const val TAG = "MainActivity"
+    }
 
     enum class Screen {
         LIST,
@@ -89,7 +94,8 @@ class MainActivity : ComponentActivity() {
                                 Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
                             },
                             onFailure = { error ->
-                                Toast.makeText(this@MainActivity, "Backup failed: ${error.message}", Toast.LENGTH_LONG).show()
+                                Log.e(TAG, "Backup failed", error)
+                                Toast.makeText(this@MainActivity, "Backup failed. Please try again.", Toast.LENGTH_LONG).show()
                             }
                         )
                     }
@@ -110,7 +116,8 @@ class MainActivity : ComponentActivity() {
                                 Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
                             },
                             onFailure = { error ->
-                                Toast.makeText(this@MainActivity, "Restore failed: ${error.message}", Toast.LENGTH_LONG).show()
+                                Log.e(TAG, "Restore failed", error)
+                                Toast.makeText(this@MainActivity, "Restore failed. Please try again.", Toast.LENGTH_LONG).show()
                             }
                         )
                     }
@@ -321,9 +328,10 @@ reminderRecurrenceUnit = note.reminderRecurrenceUnit,
                     ).show()
                 }
             } catch (e: Exception) {
+                Log.e(TAG, "Import failed", e)
                 Toast.makeText(
                     this@MainActivity,
-                    "Import failed: ${e.message}",
+                    "Import failed. Please try again.",
                     Toast.LENGTH_LONG
                 ).show()
             }

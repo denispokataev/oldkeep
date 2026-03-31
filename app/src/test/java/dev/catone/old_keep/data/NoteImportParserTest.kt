@@ -730,15 +730,6 @@ class NoteImportParserTest {
 //         // When: parsing the ZIP
 //         val notes = parser.parse(inputStream)
 // 
-//         // Then: print results for debugging
-//         println("Parsed ${notes.size} notes from takeout-4.zip")
-//         notes.forEach { note ->
-//             println("Note: title='${note.title}', content preview='${note.content.take(100)}', " +
-//                     "hasReminder=${note.reminderTime != null}, " +
-//                     "recurrence=${note.reminderRecurrenceUnit}/${note.reminderRecurrenceInterval}, " +
-//                     "color=${note.color}, archived=${note.archived}")
-//         }
-// 
 //         // Basic assertions: should have parsed at least some notes
 //         assertTrue("Expected to parse at least some notes from real Takeout export", notes.isNotEmpty())
 //     }

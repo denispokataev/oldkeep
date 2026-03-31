@@ -614,14 +614,6 @@ class NoteImportParser {
                 notes.addAll(htmlNotes)
             }
 
-            // Ensure output appears in test logs
-            println("NoteImportParser: TOTAL_NOTES=${notes.size}")
-            if (notes.isNotEmpty()) {
-                notes.take(5).forEach { note ->
-                    println("NoteImportParser:   - '${note.title}' contentLen=${note.content.length} reminder=${note.reminderTime != null}")
-                }
-            }
-
         } catch (e: Exception) {
             Log.e(TAG, "parseZip: Exception during parsing", e)
             return emptyList()

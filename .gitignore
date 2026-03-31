@@ -21,5 +21,7 @@ handoff.md
 app/build/
 gradle/wrapper/
 
+app/src/test/resources/
 client_secret*
 *.jks
+

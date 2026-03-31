@@ -188,39 +188,56 @@ constructor(
         return repository.searchNotes("%$query%")
     }
 
-    /** Import notes from Keep export. Returns count of imported notes. */
+    /** Import notes from Keep export. Returns count of notes processed. */
     fun importNotes(notes: List<Note>): Int {
-        var imported = 0
+        var processed = 0
         notes.forEach { note ->
             viewModelScope.launch {
                 val existing = repository.getNoteById(note.id)
                 if (existing != null) {
-                    // Cancel existing reminder if any
-                    if (existing.reminderTime != null) {
-                        reminderScheduler.cancel(existing.id)
+                    if (note.updatedAt > existing.updatedAt) {
+                        // Incoming note is newer - update it
+                        // Cancel existing reminder if any
+                        if (existing.reminderTime != null) {
+                            reminderScheduler.cancel(existing.id)
+                        }
+                        // Update note but preserve position
+                        val noteToUpdate = note.copy(position = existing.position)
+                        repository.updateNote(noteToUpdate)
+                        // Schedule reminder for the updated note
+                        note.reminderTime?.let { reminderTime ->
+                            val nextValidTime =
+                                reminderScheduler.getNextValidReminderTime(
+                                    reminderTime,
+                                    note.reminderRecurrenceUnit,
+                                    note.reminderRecurrenceInterval,
+                                )
+                            if (nextValidTime != null) {
+                                reminderScheduler.schedule(note.id, nextValidTime)
+                            }
+                        }
                     }
-                    // Update note but preserve position
-                    val noteToUpdate = note.copy(position = existing.position)
-                    repository.updateNote(noteToUpdate)
+                    // else: existing note is newer or same time - skip
                 } else {
+                    // New note - insert it
                     repository.insertNote(note)
-                }
-                // Schedule reminder for the new/updated note
-                note.reminderTime?.let { reminderTime ->
-                    val nextValidTime =
-                        reminderScheduler.getNextValidReminderTime(
-                            reminderTime,
-                            note.reminderRecurrenceUnit,
-                            note.reminderRecurrenceInterval,
-                        )
-                    if (nextValidTime != null) {
-                        reminderScheduler.schedule(note.id, nextValidTime)
+                    // Schedule reminder if present
+                    note.reminderTime?.let { reminderTime ->
+                        val nextValidTime =
+                            reminderScheduler.getNextValidReminderTime(
+                                reminderTime,
+                                note.reminderRecurrenceUnit,
+                                note.reminderRecurrenceInterval,
+                            )
+                        if (nextValidTime != null) {
+                            reminderScheduler.schedule(note.id, nextValidTime)
+                        }
                     }
                 }
             }
-            imported++
+            processed++
         }
-        return imported
+        return processed
     }
 
     /**

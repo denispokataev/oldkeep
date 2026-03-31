@@ -103,12 +103,21 @@ class NoteViewModel @Inject constructor(
 
  repository.insertNote(note)
 
- // Schedule reminder if needed
+ // Cancel existing reminder if updating an existing note
+ if (current != null) {
+ reminderScheduler.cancel(note.id)
+ }
+
+ // Schedule new reminder if provided
  if (reminderTime != null) {
- val scheduled = reminderScheduler.schedule(note.id, reminderTime)
+ val nextValidTime = reminderScheduler.getNextValidReminderTime(reminderTime, reminderRecurrenceUnit, reminderRecurrenceInterval)
+ if (nextValidTime != null) {
+ val scheduled = reminderScheduler.schedule(note.id, nextValidTime)
  if (!scheduled) {
  _hasAlarmPermission.value = false
  }
+ }
+ // If nextValidTime is null (past non-recurring), we skip scheduling
  }
  }
  return saved

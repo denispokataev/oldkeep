@@ -37,7 +37,6 @@ fun NoteEditorScreen(
   initialTitle: String = "",
   initialContent: String = "",
   initialReminderTime: Long? = null,
-  initialReminderRecurring: String? = null,
   initialRecurrenceInterval: Int? = 1,
   initialRecurrenceUnit: String? = "day",
   onSave: (String, String, Long?, Int?, String?) -> Unit = { _, _, _, _, _ -> },

@@ -35,7 +35,6 @@ class NoteImportParserTest {
     @Test
     fun parseHtml_withEmptyHtml_returnsEmptyList() = runBlocking {
         // Given empty HTML
-        val html = """<html><body></body></html>""".byteInputStream()
         val inputStream = ByteArrayInputStream("".toByteArray())
 
         // When parsing
@@ -670,7 +669,6 @@ class NoteImportParserTest {
         val encodedTaskId = "YWJj"
         // Recurrence date: 2024-01-15T10:00:00Z
         val recurrenceDate = "2024-01-15T10:00:00.000Z"
-        val recurrenceTimestamp = 1705312800000L
         // Task item date: 2024-02-20T09:30:00Z
         val taskItemDate = "2024-02-20T09:30:00.000Z"
         val taskItemTimestamp = 1708421400000L
@@ -688,7 +686,7 @@ class NoteImportParserTest {
                     }
                 }],
                 "items": [{
-                    "task_recurrence_id": "$encodedTaskId",
+                    "id": "$encodedTaskId",
                     "scheduled_time": [{ "start": "$taskItemDate", "current": true }],
                     "visibility": "VISIBLE"
                 }]

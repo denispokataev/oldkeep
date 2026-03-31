@@ -92,7 +92,7 @@ fun NoteListScreen(
     }
 
     LaunchedEffect(lastDeletedNote) {
-        lastDeletedNote?.let { note ->
+        lastDeletedNote?.let { _ ->
             val result = snackbarHostState.showSnackbar(
                 message = "Note deleted",
                 actionLabel = "Undo",

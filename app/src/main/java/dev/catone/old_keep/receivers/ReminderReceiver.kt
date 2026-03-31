@@ -11,12 +11,14 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import dagger.hilt.android.AndroidEntryPoint
 import dev.catone.old_keep.R
 import dev.catone.old_keep.data.AppDatabase
 import dev.catone.old_keep.data.Note
 import dev.catone.old_keep.data.NotificationSettings
 import dev.catone.old_keep.services.ReminderScheduler
 import dev.catone.old_keep.ui.MainActivity
+import javax.inject.Inject
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 
@@ -28,15 +30,10 @@ import kotlinx.coroutines.runBlocking
  * - Note not found → log warning, no notification
  * - Notification permission denied → log, no notification
  */
+@AndroidEntryPoint
 class ReminderReceiver : BroadcastReceiver() {
 
-    companion object {
-        private lateinit var notificationSettings: NotificationSettings
-
-        fun setNotificationSettings(settings: NotificationSettings) {
-            notificationSettings = settings
-        }
-    }
+    @Inject lateinit var notificationSettings: NotificationSettings
 
     override fun onReceive(context: Context, intent: Intent) {
         val noteId =

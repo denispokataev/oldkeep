@@ -29,7 +29,7 @@
 
         <receiver
             android:name=".receivers.ReminderReceiver"
-            android:exported="false" />
+            android:exported="true" />
 
     </application>
 

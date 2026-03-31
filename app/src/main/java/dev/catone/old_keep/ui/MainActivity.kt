@@ -25,8 +25,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
 import dev.catone.old_keep.data.NoteImportParser
-import dev.catone.old_keep.data.NotificationSettings
-import dev.catone.old_keep.receivers.ReminderReceiver
 import dev.catone.old_keep.ui.screens.NoteEditorScreen
 import dev.catone.old_keep.ui.screens.NoteListScreen
 import dev.catone.old_keep.ui.screens.NoteUiModel
@@ -164,9 +162,6 @@ class MainActivity : ComponentActivity() {
         setContent {
             val viewModel: NoteViewModel = hiltViewModel()
             pendingViewModel = viewModel
-
-            // Initialize ReminderReceiver with notification settings
-            ReminderReceiver.setNotificationSettings(NotificationSettings(application))
 
             val lastDeletedNote = viewModel.lastDeletedNote.collectAsStateWithLifecycle()
             val isEncrypted by

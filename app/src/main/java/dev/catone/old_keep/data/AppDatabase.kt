@@ -7,15 +7,10 @@ import androidx.room.RoomDatabase
 import net.sqlcipher.database.SupportFactory
 
 /**
- * App Room Database.
- * Single source of truth for local note data.
- * Includes FTS4 for full-text search.
+ * App Room Database. Single source of truth for local note data. Includes FTS4 for full-text
+ * search.
  */
-@Database(
-    entities = [Note::class, NoteFts::class],
-    version = 3,
-    exportSchema = false
-)
+@Database(entities = [Note::class, NoteFts::class], version = 3, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
 
     abstract fun noteDao(): NoteDao
@@ -25,26 +20,26 @@ abstract class AppDatabase : RoomDatabase() {
 
         /**
          * Get the singleton database instance.
+         *
          * @param context Application context
          * @param passphrase Optional passphrase for encrypted database (null for unencrypted)
          */
         @JvmStatic
         fun getDatabase(context: Context, passphrase: ByteArray? = null): AppDatabase {
-            return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: build(context, passphrase).also { INSTANCE = it }
-            }
+            return INSTANCE
+                ?: synchronized(this) {
+                    INSTANCE ?: build(context, passphrase).also { INSTANCE = it }
+                }
         }
 
-        /**
-         * Build a new database instance with the given passphrase.
-         * Does not cache in INSTANCE.
-         */
+        /** Build a new database instance with the given passphrase. Does not cache in INSTANCE. */
         fun build(context: Context, passphrase: ByteArray?): AppDatabase {
-            val builder = Room.databaseBuilder(
-                context.applicationContext,
-                AppDatabase::class.java,
-                "oldkeep_database"
-            )
+            val builder =
+                Room.databaseBuilder(
+                    context.applicationContext,
+                    AppDatabase::class.java,
+                    "oldkeep_database",
+                )
             if (passphrase != null) {
                 builder.openHelperFactory(SupportFactory(passphrase))
             }

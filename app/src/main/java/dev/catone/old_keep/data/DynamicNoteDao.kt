@@ -2,6 +2,8 @@ package dev.catone.old_keep.data
 
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -13,19 +15,19 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import javax.inject.Inject
-import javax.inject.Singleton
 
 /**
- * Dynamic wrapper for NoteDao that automatically switches to the current database instance
- * when encryption state changes. This ensures all database operations use the correct,
- * up-to-date database connection.
+ * Dynamic wrapper for NoteDao that automatically switches to the current database instance when
+ * encryption state changes. This ensures all database operations use the correct, up-to-date
+ * database connection.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @Singleton
-class DynamicNoteDao @Inject constructor(
+class DynamicNoteDao
+@Inject
+constructor(
     @ApplicationContext private val context: Context,
-    private val encryptionManager: DatabaseEncryptionManager
+    private val encryptionManager: DatabaseEncryptionManager,
 ) : NoteDao {
 
     private val scope = CoroutineScope(Dispatchers.IO)
@@ -50,10 +52,11 @@ class DynamicNoteDao @Inject constructor(
         }
     }
 
-    private suspend fun createDao(): NoteDao = withContext(Dispatchers.IO) {
-        val passphrase = encryptionManager.getDatabasePassphrase()
-        AppDatabase.getDatabase(context, passphrase).noteDao()
-    }
+    private suspend fun createDao(): NoteDao =
+        withContext(Dispatchers.IO) {
+            val passphrase = encryptionManager.getDatabasePassphrase()
+            AppDatabase.getDatabase(context, passphrase).noteDao()
+        }
 
     private suspend fun getCurrentDao(): NoteDao {
         return currentDao.first { it != null }!!

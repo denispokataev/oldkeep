@@ -24,37 +24,32 @@ class KeystoreManager @Inject constructor() {
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
     }
 
-    private val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply {
-        load(null)
-    }
+    private val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
 
-    /**
-     * Ensures the wrap key exists in the keystore. Generates if missing.
-     */
+    /** Ensures the wrap key exists in the keystore. Generates if missing. */
     @SuppressLint("InlinedApi")
     fun ensureWrapKeyExists() {
         if (!keyStore.containsAlias(KEY_ALIAS)) {
-            val keyGenerator = KeyGenerator.getInstance(
-                KeyProperties.KEY_ALGORITHM_AES,
-                ANDROID_KEYSTORE
-            )
-            val spec = KeyGenParameterSpec.Builder(
-                KEY_ALIAS,
-                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-            )
-                .setKeySize(AES_KEY_SIZE)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setRandomizedEncryptionRequired(true)
-                .build()
+            val keyGenerator =
+                KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+            val spec =
+                KeyGenParameterSpec.Builder(
+                        KEY_ALIAS,
+                        KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                    )
+                    .setKeySize(AES_KEY_SIZE)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setRandomizedEncryptionRequired(true)
+                    .build()
             keyGenerator.init(spec)
             keyGenerator.generateKey()
         }
     }
 
     /**
-     * Wraps (encrypts) a key using the keystore's AES key.
-     * Returns IV + ciphertext as a single byte array.
+     * Wraps (encrypts) a key using the keystore's AES key. Returns IV + ciphertext as a single byte
+     * array.
      */
     fun wrapKey(keyToWrap: ByteArray): ByteArray {
         ensureWrapKeyExists()
@@ -72,10 +67,7 @@ class KeystoreManager @Inject constructor() {
         return buffer.array()
     }
 
-    /**
-     * Unwraps (decrypts) a key using the keystore's AES key.
-     * Input should be IV + ciphertext.
-     */
+    /** Unwraps (decrypts) a key using the keystore's AES key. Input should be IV + ciphertext. */
     fun unwrapKey(wrappedKey: ByteArray): ByteArray {
         ensureWrapKeyExists()
 
@@ -97,9 +89,7 @@ class KeystoreManager @Inject constructor() {
         return cipher.doFinal(ciphertext)
     }
 
-    /**
-     * Deletes the wrap key from the keystore.
-     */
+    /** Deletes the wrap key from the keystore. */
     fun deleteWrapKey() {
         keyStore.deleteEntry(KEY_ALIAS)
     }

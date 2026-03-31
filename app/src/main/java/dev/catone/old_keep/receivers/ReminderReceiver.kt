@@ -19,8 +19,7 @@ import dev.catone.old_keep.ui.MainActivity
 import kotlinx.coroutines.runBlocking
 
 /**
- * Broadcast receiver for alarm triggers.
- * Shows notification when reminder fires.
+ * Broadcast receiver for alarm triggers. Shows notification when reminder fires.
  *
  * Error handling:
  * - Invalid intent → log error, no crash
@@ -30,10 +29,12 @@ import kotlinx.coroutines.runBlocking
 class ReminderReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        val noteId = intent.getStringExtra("note_id") ?: run {
-            // Invalid intent - no note_id
-            return
-        }
+        val noteId =
+            intent.getStringExtra("note_id")
+                ?: run {
+                    // Invalid intent - no note_id
+                    return
+                }
 
         runBlocking {
             try {
@@ -47,13 +48,18 @@ class ReminderReceiver : BroadcastReceiver() {
 
                 showNotification(context, note)
 
-      // Reschedule if recurring
-      note.reminderRecurrenceUnit?.let { unit ->
-        note.reminderTime?.let { reminderTime ->
-          val scheduler = ReminderScheduler(context)
-          scheduler.rescheduleRecurring(noteId, reminderTime, unit, note.reminderRecurrenceInterval)
-        }
-      }
+                // Reschedule if recurring
+                note.reminderRecurrenceUnit?.let { unit ->
+                    note.reminderTime?.let { reminderTime ->
+                        val scheduler = ReminderScheduler(context)
+                        scheduler.rescheduleRecurring(
+                            noteId,
+                            reminderTime,
+                            unit,
+                            note.reminderRecurrenceInterval,
+                        )
+                    }
+                }
             } catch (e: Exception) {
                 // Database or other error - log and return
             }
@@ -63,9 +69,10 @@ class ReminderReceiver : BroadcastReceiver() {
     private fun showNotification(context: Context, note: Note) {
         // Check notification permission (Android 13+)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(
+            if (
+                ContextCompat.checkSelfPermission(
                     context,
-                    Manifest.permission.POST_NOTIFICATIONS
+                    Manifest.permission.POST_NOTIFICATIONS,
                 ) != PackageManager.PERMISSION_GRANTED
             ) {
                 return
@@ -80,43 +87,46 @@ class ReminderReceiver : BroadcastReceiver() {
         createNotificationChannel(context, channelId)
 
         // Build notification
-        val clickIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-            putExtra("note_id", note.id)
-        }
-        val pendingIntent = PendingIntent.getActivity(
-            context,
-            note.id.hashCode(),
-            clickIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        val clickIntent =
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                putExtra("note_id", note.id)
+            }
+        val pendingIntent =
+            PendingIntent.getActivity(
+                context,
+                note.id.hashCode(),
+                clickIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
 
-        val notification = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(title)
-            .setContentText(content)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(content))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setContentIntent(pendingIntent)
-            .setAutoCancel(true)
-            .build()
+        val notification =
+            NotificationCompat.Builder(context, channelId)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(title)
+                .setContentText(content)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(content))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setContentIntent(pendingIntent)
+                .setAutoCancel(true)
+                .build()
 
-        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val notificationManager =
+            context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         notificationManager.notify(note.id.hashCode(), notification)
     }
 
     private fun createNotificationChannel(context: Context, channelId: String) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                channelId,
-                "Reminders",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Time-based reminder notifications"
-                enableVibration(true)
-            }
+            val channel =
+                NotificationChannel(channelId, "Reminders", NotificationManager.IMPORTANCE_HIGH)
+                    .apply {
+                        description = "Time-based reminder notifications"
+                        enableVibration(true)
+                    }
 
-            val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val notificationManager =
+                context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             notificationManager.createNotificationChannel(channel)
         }
     }

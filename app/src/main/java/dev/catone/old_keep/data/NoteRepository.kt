@@ -1,17 +1,12 @@
 package dev.catone.old_keep.data
 
-import kotlinx.coroutines.flow.Flow
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.Flow
 
-/**
- * Repository for Note operations.
- * Single source of truth for note data.
- */
+/** Repository for Note operations. Single source of truth for note data. */
 @Singleton
-class NoteRepository @Inject constructor(
-    private val noteDao: NoteDao
-) {
+class NoteRepository @Inject constructor(private val noteDao: NoteDao) {
     val allNotes: Flow<List<Note>> = noteDao.getAllActive()
 
     suspend fun getNoteById(id: String): Note? = noteDao.getById(id)

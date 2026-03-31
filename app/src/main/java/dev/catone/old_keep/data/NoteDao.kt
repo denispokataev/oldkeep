@@ -15,7 +15,9 @@ interface NoteDao {
 
     @Query("DELETE FROM notes WHERE id = :id") suspend fun deleteById(id: String)
 
-    @Query("SELECT * FROM notes WHERE archived = 0 ORDER BY position DESC")
+    @Query(
+        "SELECT * FROM notes WHERE archived = 0 ORDER BY CASE WHEN position > 0 THEN 1 ELSE 0 END DESC, position DESC, updatedAt DESC"
+    )
     fun getAllActive(): Flow<List<Note>>
 
     @Query("SELECT * FROM notes WHERE id = :id") suspend fun getById(id: String): Note?
@@ -30,7 +32,7 @@ interface NoteDao {
             SELECT rowid FROM notes_fts
             WHERE notes_fts MATCH :query
         )
-        ORDER BY position DESC
+        ORDER BY CASE WHEN position > 0 THEN 1 ELSE 0 END DESC, position DESC, updatedAt DESC
     """
     )
     fun searchByQuery(query: String): Flow<List<Note>>

@@ -56,7 +56,7 @@ abstract class AppDatabase : RoomDatabase() {
         fun setInstance(db: AppDatabase) {
             synchronized(this) {
                 // Close any existing instance to avoid leaks
-                INSTANCE?.close()
+                if (INSTANCE != db) INSTANCE?.close()
                 INSTANCE = db
             }
         }

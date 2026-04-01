@@ -212,103 +212,126 @@ class NoteEditorState(
     )
 }
 
-// ==================== DateTime Picker Dialog ====================
-/**
- * Combined date and time picker dialog. Replaces separate DatePickerDialog and TimePickerDialog.
- */
+// ==================== Date Picker Dialog ====================
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DateTimePickerDialog(
-    initialDate: Date,
-    onDateTimeSelected: (Date) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var selectedDate by remember { mutableStateOf(initialDate) }
-    var showTimePicker by remember { mutableStateOf(false) }
-
-    // Date picker
-    if (!showTimePicker) {
-        val calendar =
-            Calendar.getInstance().apply {
+fun DatePickerDialog(initialDate: Date, onDateSelected: (Date) -> Unit, onDismiss: () -> Unit) {
+    val cal = Calendar.getInstance().apply { timeInMillis = initialDate.time }
+    val calendar =
+        Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            set(Calendar.YEAR, cal.get(Calendar.YEAR))
+            set(Calendar.MONTH, cal.get(Calendar.MONTH))
+            set(Calendar.DAY_OF_MONTH, cal.get(Calendar.DAY_OF_MONTH))
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+    val todayMillis =
+        Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+            .apply {
                 set(Calendar.HOUR_OF_DAY, 0)
                 set(Calendar.MINUTE, 0)
                 set(Calendar.SECOND, 0)
                 set(Calendar.MILLISECOND, 0)
             }
-        val todayMillis = calendar.timeInMillis
-        val datePickerState =
-            rememberDatePickerState(
-                initialSelectedDateMillis = selectedDate.time,
-                selectableDates =
-                    object : SelectableDates {
-                        override fun isSelectableDate(utcTimeMillis: Long): Boolean {
-                            return utcTimeMillis >= todayMillis
-                        }
-                    },
-            )
+            .timeInMillis
 
-        androidx.compose.material3.DatePickerDialog(
-            onDismissRequest = onDismiss,
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        datePickerState.selectedDateMillis?.let { millis ->
-                            selectedDate = Date(millis)
-                            showTimePicker = true
-                        }
+    val datePickerState =
+        rememberDatePickerState(
+            initialSelectedDateMillis = calendar.timeInMillis,
+            selectableDates =
+                object : SelectableDates {
+                    override fun isSelectableDate(utcTimeMillis: Long): Boolean {
+                        return utcTimeMillis >= todayMillis
                     }
-                ) {
-                    Text("Next")
-                }
-            },
-            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        ) {
-            androidx.compose.material3.DatePicker(
-                state = datePickerState,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    } else {
-        // Time picker
-        val calendar = Calendar.getInstance().apply { time = selectedDate }
-        val timePickerState =
-            rememberTimePickerState(
-                initialHour = calendar.get(Calendar.HOUR_OF_DAY),
-                initialMinute = calendar.get(Calendar.MINUTE),
-                is24Hour = true,
-            )
+                },
+        )
 
-        AlertDialog(
-            onDismissRequest = onDismiss,
-            title = { Text("Select Time") },
-            text = {
-                Column {
-                    Text("Selected date: ${formatReminderDate(selectedDate)}")
-                    Spacer(modifier = Modifier.height(16.dp))
-                    androidx.compose.material3.TimePicker(state = timePickerState)
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        Calendar.getInstance()
-                            .apply {
-                                timeInMillis = selectedDate.time
-                                set(Calendar.HOUR_OF_DAY, timePickerState.hour)
-                                set(Calendar.MINUTE, timePickerState.minute)
-                                set(Calendar.SECOND, 0)
-                                set(Calendar.MILLISECOND, 0)
+    androidx.compose.material3.DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    datePickerState.selectedDateMillis?.let { millis ->
+                        val selectedCal =
+                            Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+                                timeInMillis = millis
                             }
-                            .time
-                            .let { finalDate -> onDateTimeSelected(finalDate) }
+                        val originalCal = Calendar.getInstance().apply { time = initialDate }
+                        val selectedDate =
+                            Calendar.getInstance()
+                                .apply {
+                                    set(Calendar.YEAR, selectedCal.get(Calendar.YEAR))
+                                    set(Calendar.MONTH, selectedCal.get(Calendar.MONTH))
+                                    set(
+                                        Calendar.DAY_OF_MONTH,
+                                        selectedCal.get(Calendar.DAY_OF_MONTH),
+                                    )
+                                    set(Calendar.HOUR_OF_DAY, originalCal.get(Calendar.HOUR_OF_DAY))
+                                    set(Calendar.MINUTE, originalCal.get(Calendar.MINUTE))
+                                    set(Calendar.SECOND, 0)
+                                    set(Calendar.MILLISECOND, 0)
+                                }
+                                .time
+                        onDateSelected(selectedDate)
                     }
-                ) {
-                    Text("OK")
                 }
-            },
-            dismissButton = { TextButton(onClick = { showTimePicker = false }) { Text("Back") } },
+            ) {
+                Text("Next")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    ) {
+        androidx.compose.material3.DatePicker(
+            state = datePickerState,
+            modifier = Modifier.fillMaxWidth(),
         )
     }
+}
+
+// ==================== Time Picker Dialog ====================
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TimePickerDialog(initialDate: Date, onTimeSelected: (Date) -> Unit, onDismiss: () -> Unit) {
+    val calendar = Calendar.getInstance().apply { time = initialDate }
+    val timePickerState =
+        rememberTimePickerState(
+            initialHour = calendar.get(Calendar.HOUR_OF_DAY),
+            initialMinute = calendar.get(Calendar.MINUTE),
+            is24Hour = true,
+        )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Select Time") },
+        text = {
+            Column {
+                Text("Selected date: ${formatReminderDate(initialDate)}")
+                Spacer(modifier = Modifier.height(16.dp))
+                androidx.compose.material3.TimePicker(state = timePickerState)
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    Calendar.getInstance()
+                        .apply {
+                            timeInMillis = initialDate.time
+                            set(Calendar.HOUR_OF_DAY, timePickerState.hour)
+                            set(Calendar.MINUTE, timePickerState.minute)
+                            set(Calendar.SECOND, 0)
+                            set(Calendar.MILLISECOND, 0)
+                        }
+                        .time
+                        .let { finalDate -> onTimeSelected(finalDate) }
+                }
+            ) {
+                Text("OK")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 // ==================== Extracted Composables ====================
@@ -632,19 +655,29 @@ fun NoteEditorScreen(
         }
     }
 
-    // DateTime picker dialog
-    if (state.showDatePicker.value || state.showTimePicker.value) {
-        DateTimePickerDialog(
+    // Date picker dialog
+    if (state.showDatePicker.value) {
+        DatePickerDialog(
             initialDate = state.tempDate.value,
-            onDateTimeSelected = { dateTime ->
+            onDateSelected = { date ->
+                state.tempDate.value = date
+                state.showDatePicker.value = false
+                state.showTimePicker.value = true
+            },
+            onDismiss = { state.showDatePicker.value = false },
+        )
+    }
+
+    // Time picker dialog
+    if (state.showTimePicker.value) {
+        TimePickerDialog(
+            initialDate = state.tempDate.value,
+            onTimeSelected = { dateTime ->
+                state.tempDate.value = dateTime
                 state.reminderTime.value = dateTime.time
-                state.showDatePicker.value = false
                 state.showTimePicker.value = false
             },
-            onDismiss = {
-                state.showDatePicker.value = false
-                state.showTimePicker.value = false
-            },
+            onDismiss = { state.showTimePicker.value = false },
         )
     }
 

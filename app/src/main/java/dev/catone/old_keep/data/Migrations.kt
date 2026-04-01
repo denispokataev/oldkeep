@@ -43,3 +43,22 @@ val MIGRATION_2_3 =
             db.execSQL("ALTER TABLE notes ADD COLUMN reminder_recurrence_unit TEXT DEFAULT 'day'")
         }
     }
+
+/**
+ * Migration from version 3 to 4. Version 4 adds performance indexes to improve query speed for
+ * common operations like fetching active notes, getting most recent, and looking up reminders.
+ */
+val MIGRATION_3_4 =
+    object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            // Single-column indexes
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_notes_position ON notes(position)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_notes_updatedAt ON notes(updatedAt)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_notes_reminderTime ON notes(reminderTime)")
+
+            // Composite index for active notes query (archived filter + ordering)
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS idx_notes_archived_position_updatedAt ON notes(archived, position, updatedAt)"
+            )
+        }
+    }

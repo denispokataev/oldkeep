@@ -1,10 +1,25 @@
 package dev.catone.old_keep.data
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
+import kotlinx.serialization.Serializable
 
 /** Note data model. All fields optional except id - empty note is valid. */
-@Entity(tableName = "notes")
+@Entity(
+    tableName = "notes",
+    indices =
+        [
+            Index(value = ["position"], name = "idx_notes_position"),
+            Index(value = ["updatedAt"], name = "idx_notes_updatedAt"),
+            Index(value = ["reminderTime"], name = "idx_notes_reminderTime"),
+            Index(
+                value = ["archived", "position", "updatedAt"],
+                name = "idx_notes_archived_position_updatedAt",
+            ),
+        ],
+)
+@Serializable
 data class Note(
     @PrimaryKey val id: String,
     val title: String = "",

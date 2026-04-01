@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import dagger.hilt.android.AndroidEntryPoint
@@ -19,8 +20,12 @@ import dev.catone.old_keep.data.NotificationSettings
 import dev.catone.old_keep.services.ReminderScheduler
 import dev.catone.old_keep.ui.MainActivity
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 
 /**
  * Broadcast receiver for alarm triggers. Shows notification when reminder fires.
@@ -33,47 +38,62 @@ import kotlinx.coroutines.runBlocking
 @AndroidEntryPoint
 class ReminderReceiver : BroadcastReceiver() {
 
+    companion object {
+        private const val TAG = "ReminderReceiver"
+        private const val TIMEOUT_MS = 10000L // 10 seconds
+    }
+
     @Inject lateinit var notificationSettings: NotificationSettings
 
     override fun onReceive(context: Context, intent: Intent) {
         val noteId =
             intent.getStringExtra("note_id")
                 ?: run {
-                    // Invalid intent - no note_id
+                    Log.w(TAG, "onReceive: Invalid intent - missing note_id")
                     return
                 }
 
-        runBlocking {
+        // Launch coroutine on IO dispatcher with timeout protection
+        CoroutineScope(Dispatchers.IO).launch {
             try {
-                val db = AppDatabase.getDatabase(context)
-                val note = db.noteDao().getById(noteId)
+                withTimeout(TIMEOUT_MS) {
+                    val db = AppDatabase.getDatabase(context)
+                    val note = db.noteDao().getById(noteId)
 
-                if (note == null) {
-                    // Note not found - may have been deleted
-                    return@runBlocking
-                }
+                    if (note == null) {
+                        // Note not found - may have been deleted
+                        Log.w(TAG, "onReceive: Note not found with id: $noteId")
+                        return@withTimeout
+                    }
 
-                showNotification(context, note)
+                    showNotification(context, note)
 
-                // Reschedule if recurring
-                note.reminderRecurrenceUnit?.let { unit ->
-                    note.reminderTime?.let { reminderTime ->
-                        val scheduler = ReminderScheduler(context)
-                        scheduler.rescheduleRecurring(
-                            noteId,
-                            reminderTime,
-                            unit,
-                            note.reminderRecurrenceInterval,
-                        )
+                    // Reschedule if recurring
+                    note.reminderRecurrenceUnit?.let { unit ->
+                        note.reminderTime?.let { reminderTime ->
+                            val scheduler = ReminderScheduler(context)
+                            scheduler.rescheduleRecurring(
+                                noteId,
+                                reminderTime,
+                                unit,
+                                note.reminderRecurrenceInterval,
+                            )
+                        }
                     }
                 }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(
+                    TAG,
+                    "onReceive: Operation timed out after ${TIMEOUT_MS}ms for note: $noteId",
+                    e,
+                )
             } catch (e: Exception) {
-                // Database or other error - log and return
+                Log.e(TAG, "onReceive: Error processing reminder for note: $noteId", e)
             }
         }
     }
 
-    private fun showNotification(context: Context, note: Note) {
+    private suspend fun showNotification(context: Context, note: Note) {
         // Check notification permission (Android 13+)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (
@@ -118,7 +138,7 @@ class ReminderReceiver : BroadcastReceiver() {
                 .setAutoCancel(true)
 
         // Apply privacy settings based on user preference
-        runBlocking {
+        try {
             val areNotificationsPublic = notificationSettings.areNotificationsPublic.first()
             if (areNotificationsPublic) {
                 builder.setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -132,6 +152,10 @@ class ReminderReceiver : BroadcastReceiver() {
                         .build()
                 )
             }
+        } catch (e: Exception) {
+            Log.e(TAG, "showNotification: Failed to get notification privacy setting", e)
+            // Default to private
+            builder.setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
         }
 
         val notification = builder.build()

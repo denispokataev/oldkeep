@@ -18,6 +18,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -31,6 +32,7 @@ import dev.catone.old_keep.ui.screens.NoteUiModel
 import dev.catone.old_keep.ui.theme.OldKeepTheme
 import dev.catone.old_keep.ui.viewmodel.NoteViewModel
 import dev.catone.old_keep.utils.PermissionHelper
+import dev.catone.old_keep.utils.TimestampFormatter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -141,7 +143,7 @@ class MainActivity : ComponentActivity() {
             }
 
         // Request permissions on first launch
-        requestPermissionsIfNeeded()
+        requestNecessaryPermissions()
 
         // File picker launcher for import
         importLauncher =
@@ -174,28 +176,19 @@ class MainActivity : ComponentActivity() {
                 ) {
                     when (currentScreen) {
                         Screen.LIST -> {
-                            val notesState =
-                                viewModel.allNotes.collectAsStateWithLifecycle(
-                                    initialValue = emptyList()
-                                )
-                            val allNotes = notesState.value
-
-                            val filteredNotes =
-                                if (searchQuery.isEmpty()) {
-                                    allNotes
-                                } else {
-                                    val lowerQuery = searchQuery.lowercase()
-                                    allNotes.filter { note ->
-                                        note.title.lowercase().contains(lowerQuery) ||
-                                            note.content.lowercase().contains(lowerQuery)
-                                    }
+                            val notesFlow =
+                                remember(searchQuery) {
+                                    if (searchQuery.isEmpty()) viewModel.allNotes
+                                    else viewModel.searchNotes(searchQuery)
                                 }
+                            val notes by
+                                notesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
 
                             NoteListScreen(
-                                notes = filteredNotes,
+                                notes = notes,
                                 isSearching = isSearching,
                                 searchQuery = searchQuery,
-                                searchResultCount = if (isSearching) filteredNotes.size else null,
+                                searchResultCount = if (isSearching) notes.size else null,
                                 onAddNote = {
                                     viewModel.createNote()
                                     currentNoteId = null
@@ -227,8 +220,9 @@ class MainActivity : ComponentActivity() {
                                             content = note.content,
                                             hasReminder = note.reminderTime != null,
                                             formattedReminderTime =
-                                                note.reminderTime?.let { ts -> formatTimestamp(ts) }
-                                                    ?: "",
+                                                note.reminderTime?.let { ts ->
+                                                    TimestampFormatter.format(ts)
+                                                } ?: "",
                                             reminderRecurrenceInterval =
                                                 note.reminderRecurrenceInterval,
                                             reminderRecurrenceUnit = note.reminderRecurrenceUnit,
@@ -272,7 +266,7 @@ class MainActivity : ComponentActivity() {
                                 onOpenPermissionSettings = {
                                     PermissionHelper.openAppSettings(this@MainActivity)
                                 },
-                                onPermissionRequested = { this.requestReminderPermissions() },
+                                onPermissionRequested = { requestNecessaryPermissions() },
                                 onSave = { title, content, reminderTime, interval, unit ->
                                     viewModel.saveNote(title, content, reminderTime, interval, unit)
                                 },
@@ -291,12 +285,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun createFilePickerIntent(
+        action: String,
+        mimeType: String,
+        fileName: String? = null,
+    ): Intent {
+        return Intent(action).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = mimeType
+            fileName?.let { putExtra(Intent.EXTRA_TITLE, it) }
+        }
+    }
+
     private fun openFilePicker() {
-        val intent =
-            Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "*/*"
-            }
+        val intent = createFilePickerIntent(Intent.ACTION_OPEN_DOCUMENT, "*/*")
         importLauncher.launch(intent)
     }
 
@@ -307,20 +309,12 @@ class MainActivity : ComponentActivity() {
                 .format(java.util.Date())
         val fileName = "oldkeep_backup_$timestamp.json"
         val intent =
-            Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "application/json"
-                putExtra(Intent.EXTRA_TITLE, fileName)
-            }
+            createFilePickerIntent(Intent.ACTION_CREATE_DOCUMENT, "application/json", fileName)
         backupLauncher.launch(intent)
     }
 
     private fun openRestoreFilePicker() {
-        val intent =
-            Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "application/json"
-            }
+        val intent = createFilePickerIntent(Intent.ACTION_OPEN_DOCUMENT, "application/json")
         restoreLauncher.launch(intent)
     }
 
@@ -362,41 +356,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun formatTimestamp(timestamp: Long): String {
-        val date = java.util.Date(timestamp)
-        val format = java.text.SimpleDateFormat("MMM dd, HH:mm", java.util.Locale.getDefault())
-        return format.format(date)
-    }
-
-    private fun getCurrentTime(): String {
-        return java.text
-            .SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
-            .format(java.util.Date())
-    }
-
-    fun requestReminderPermissions() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            permissionLauncher.launch(
-                arrayOf(
-                    Manifest.permission.SCHEDULE_EXACT_ALARM,
-                    Manifest.permission.POST_NOTIFICATIONS,
-                )
-            )
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            permissionLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
-        }
-    }
-
-    private fun requestPermissionsIfNeeded() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            permissionLauncher.launch(
-                arrayOf(
-                    Manifest.permission.SCHEDULE_EXACT_ALARM,
-                    Manifest.permission.POST_NOTIFICATIONS,
-                )
-            )
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            permissionLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+    private fun requestNecessaryPermissions() {
+        val permissions =
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+                    arrayOf(
+                        Manifest.permission.SCHEDULE_EXACT_ALARM,
+                        Manifest.permission.POST_NOTIFICATIONS,
+                    )
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ->
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS)
+                else -> emptyArray()
+            }
+        if (permissions.isNotEmpty()) {
+            permissionLauncher.launch(permissions)
         }
     }
 }

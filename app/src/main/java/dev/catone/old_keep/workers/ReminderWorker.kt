@@ -2,6 +2,7 @@ package dev.catone.old_keep.workers
 
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import dev.catone.old_keep.data.AppDatabase
@@ -14,6 +15,10 @@ import dev.catone.old_keep.services.ReminderScheduler
  */
 class ReminderWorker(context: Context, params: WorkerParameters) :
     CoroutineWorker(context, params) {
+
+    companion object {
+        private const val TAG = "ReminderWorker"
+    }
 
     override suspend fun doWork(): Result {
         val noteId = inputData.getString("note_id") ?: return Result.failure()
@@ -49,6 +54,7 @@ class ReminderWorker(context: Context, params: WorkerParameters) :
 
             Result.success()
         } catch (e: Exception) {
+            Log.e(TAG, "Error processing reminder for note: $noteId", e)
             Result.failure()
         }
     }

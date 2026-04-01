@@ -10,7 +10,7 @@ import net.sqlcipher.database.SupportFactory
  * App Room Database. Single source of truth for local note data. Includes FTS4 for full-text
  * search.
  */
-@Database(entities = [Note::class, NoteFts::class], version = 3, exportSchema = false)
+@Database(entities = [Note::class, NoteFts::class], version = 4, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
 
     abstract fun noteDao(): NoteDao
@@ -26,10 +26,9 @@ abstract class AppDatabase : RoomDatabase() {
          */
         @JvmStatic
         fun getDatabase(context: Context, passphrase: ByteArray? = null): AppDatabase {
-            return INSTANCE
-                ?: synchronized(this) {
-                    INSTANCE ?: build(context, passphrase).also { INSTANCE = it }
-                }
+            synchronized(this) {
+                return INSTANCE ?: build(context, passphrase).also { INSTANCE = it }
+            }
         }
 
         /** Build a new database instance with the given passphrase. Does not cache in INSTANCE. */
@@ -43,17 +42,23 @@ abstract class AppDatabase : RoomDatabase() {
             if (passphrase != null) {
                 builder.openHelperFactory(SupportFactory(passphrase))
             }
-            builder.addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            builder.addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             return builder.build()
         }
 
         fun clearInstance() {
-            INSTANCE?.close()
-            INSTANCE = null
+            synchronized(this) {
+                INSTANCE?.close()
+                INSTANCE = null
+            }
         }
 
         fun setInstance(db: AppDatabase) {
-            INSTANCE = db
+            synchronized(this) {
+                // Close any existing instance to avoid leaks
+                INSTANCE?.close()
+                INSTANCE = db
+            }
         }
     }
 }

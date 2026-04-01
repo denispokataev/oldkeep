@@ -5,7 +5,7 @@ import dev.catone.old_keep.data.DatabaseEncryptionManager
 import dev.catone.old_keep.data.Note
 import dev.catone.old_keep.data.NoteRepository
 import dev.catone.old_keep.data.NotificationSettings
-import dev.catone.old_keep.services.ReminderScheduler
+import dev.catone.old_keep.reminder.ReminderManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -28,7 +28,7 @@ class NoteViewModelTest {
 
     private lateinit var application: Application
     private lateinit var repository: NoteRepository
-    private lateinit var reminderScheduler: ReminderScheduler
+    private lateinit var reminderManager: ReminderManager
     private lateinit var backupManager: dev.catone.old_keep.data.BackupManager
     private lateinit var databaseEncryptionManager: DatabaseEncryptionManager
     private lateinit var notificationSettings: dev.catone.old_keep.data.NotificationSettings
@@ -43,7 +43,7 @@ class NoteViewModelTest {
         // Create mocks
         application = mock()
         repository = mock()
-        reminderScheduler = mock()
+        reminderManager = mock()
         backupManager = mock()
         databaseEncryptionManager = mock()
         notificationSettings = mock()
@@ -51,8 +51,8 @@ class NoteViewModelTest {
         // Stub repository.allNotes to return empty flow (init block reads this)
         whenever(repository.allNotes).thenReturn(flowOf(emptyList()))
 
-        // Stub reminderScheduler.hasPermission() to return true (init block calls this)
-        whenever(reminderScheduler.hasPermission()).thenReturn(true)
+        // Stub reminderManager.hasAlarmPermission() to return true (init block calls this)
+        whenever(reminderManager.hasAlarmPermission()).thenReturn(true)
 
         // Stub encryption manager's isEncrypted flow
         whenever(databaseEncryptionManager.isEncrypted).thenReturn(flowOf(false))
@@ -61,7 +61,7 @@ class NoteViewModelTest {
         whenever(notificationSettings.areNotificationsPublic).thenReturn(flowOf(true))
 
         // Create ViewModel after stubbing (including notificationSettings)
-        viewModel = NoteViewModel(application, repository, reminderScheduler, backupManager, databaseEncryptionManager, notificationSettings)
+        viewModel = NoteViewModel(application, repository, reminderManager, backupManager, databaseEncryptionManager, notificationSettings)
     }
 
     @Test
@@ -179,22 +179,16 @@ class NoteViewModelTest {
         val existingNote = createNote(id = "note1", updatedAt = 1000L, reminderTime = 5000L)
         val incomingNote = createNote(id = "note1", updatedAt = 2000L, reminderTime = 6000L)
         whenever(repository.getNoteById(incomingNote.id)).thenReturn(existingNote)
-        // Stub getNextValidReminderTime to return the same reminder time (assume it's valid)
-        whenever(
-            reminderScheduler.getNextValidReminderTime(
-                eq(6000L),
-                isNull(),
-                isNull()
-            )
-        ).thenReturn(6000L)
+        // Stub scheduleReminderIfNeeded to return true (no permission issues)
+        whenever(reminderManager.scheduleReminderIfNeeded(incomingNote)).thenReturn(true)
 
         // When
         viewModel.importNotes(listOf(incomingNote))
         advanceUntilIdle()
 
         // Then
-        verify(reminderScheduler).cancel(existingNote.id)
-        verify(reminderScheduler).schedule(incomingNote.id, 6000L)
+        verify(reminderManager).cancelReminderIfExists(existingNote)
+        verify(reminderManager).scheduleReminderIfNeeded(incomingNote)
     }
 
     @Test

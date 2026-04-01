@@ -191,6 +191,12 @@ class NoteDaoTest {
             override suspend fun updateNotes(notes: List<Note>) {
                 notes.forEach { note -> this.notes[note.id] = note }
             }
+
+            override suspend fun getAllNotes(): List<Note> = notes.values.toList()
+
+            override suspend fun insertAll(notes: List<Note>) {
+                notes.forEach { insert(it) }
+            }
         }
     }
 }

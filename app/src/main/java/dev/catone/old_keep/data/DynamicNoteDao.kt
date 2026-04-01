@@ -1,10 +1,11 @@
 package dev.catone.old_keep.data
 
 import android.content.Context
+import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -30,21 +31,19 @@ constructor(
     private val encryptionManager: DatabaseEncryptionManager,
 ) : NoteDao {
 
-    private val scope = CoroutineScope(Dispatchers.IO)
-
     // Backing state flow for current DAO; starts uninitialized
     private val _currentDao = MutableStateFlow<NoteDao?>(null)
     private val currentDao: StateFlow<NoteDao?> = _currentDao
 
     init {
-        // Initialize DAO asynchronously
-        scope.launch {
+        // Initialize DAO asynchronously using app lifecycle scope
+        ProcessLifecycleOwner.get().lifecycleScope.launch(Dispatchers.IO) {
             val dao = createDao()
             _currentDao.value = dao
         }
 
         // Observe encryption changes and recreate DAO
-        scope.launch {
+        ProcessLifecycleOwner.get().lifecycleScope.launch(Dispatchers.IO) {
             encryptionManager.isEncrypted.collect {
                 val dao = createDao()
                 _currentDao.value = dao
@@ -59,7 +58,7 @@ constructor(
         }
 
     private suspend fun getCurrentDao(): NoteDao {
-        return currentDao.first { it != null }!!
+        return currentDao.filterNotNull().first()
     }
 
     override suspend fun insert(note: Note) {

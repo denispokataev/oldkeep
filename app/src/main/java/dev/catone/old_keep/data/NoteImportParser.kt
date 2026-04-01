@@ -23,14 +23,9 @@ class NoteImportParser {
     companion object {
         private const val TAG = "NoteImportParser"
 
-        // Security: Maximum backup file size (50MB total)
-        const val MAX_BACKUP_SIZE_BYTES = 50L * 1024L * 1024L // 50MB
-
-        // Maximum size for a single entry within the ZIP (10MB)
-        const val MAX_ENTRY_SIZE_BYTES = 10L * 1024L * 1024L // 10MB
-
         // Buffer size for reading streams (8KB) - must be Int for ByteArray
-        const val BUFFER_SIZE = 8192
+        // Reusing NoteValidator.BUFFER_SIZE which is also 8192
+        const val BUFFER_SIZE = NoteValidator.BUFFER_SIZE
     }
 
     // Data class for recurrence schedule from Tasks.json
@@ -60,6 +55,11 @@ class NoteImportParser {
             val document = Jsoup.parse(htmlString)
             parseHtmlNotes(document, baseName).filter { isNoteValid(it) }
         } catch (e: Exception) {
+            Log.w(
+                TAG,
+                "Failed to parse HTML input${if (baseName != null) " for baseName: $baseName" else ""}",
+                e,
+            )
             emptyList()
         }
 
@@ -245,6 +245,7 @@ class NoteImportParser {
 
             return Pair(finalInterval, unit)
         } catch (e: Exception) {
+            Log.w(TAG, "Failed to parse recurrence string: $recurrence", e)
             return Pair(null, null)
         }
     }
@@ -606,13 +607,13 @@ class NoteImportParser {
 
                         // Check entry size if available (uncompressed size)
                         val entrySize = entry.size
-                        if (entrySize > 0 && entrySize > MAX_ENTRY_SIZE_BYTES) {
+                        if (entrySize > 0 && entrySize > NoteValidator.MAX_ENTRY_SIZE_BYTES) {
                             Log.w(
                                 TAG,
                                 "Skipping entry ${entry.name}: too large (${entrySize} bytes)",
                             )
                             // Must still consume bytes to move to next entry
-                            consumeStreamSafely(zipInputStream, MAX_ENTRY_SIZE_BYTES)
+                            consumeStreamSafely(zipInputStream, NoteValidator.MAX_ENTRY_SIZE_BYTES)
                             zipInputStream.closeEntry()
                             entry = zipInputStream.nextEntry
                             continue
@@ -622,17 +623,21 @@ class NoteImportParser {
                         if (
                             totalUncompressedSize +
                                 (entrySize.takeIf { it > 0 } ?: BUFFER_SIZE.toLong()) >
-                                MAX_BACKUP_SIZE_BYTES
+                                NoteValidator.MAX_BACKUP_SIZE_BYTES
                         ) {
                             Log.w(TAG, "Backup exceeds total size limit at entry ${entry.name}")
                             throw IOException(
-                                "Backup file too large (exceeds ${MAX_BACKUP_SIZE_BYTES / (1024 * 1024)}MB)"
+                                "Backup file too large (exceeds ${NoteValidator.MAX_BACKUP_SIZE_BYTES / (1024 * 1024)}MB)"
                             )
                         }
 
                         // Check for Tasks.json
                         if (entryName.endsWith("Tasks/Tasks.json", ignoreCase = true)) {
-                            tasksJsonData = readEntryWithLimit(zipInputStream, MAX_ENTRY_SIZE_BYTES)
+                            tasksJsonData =
+                                readEntryWithLimit(
+                                    zipInputStream,
+                                    NoteValidator.MAX_ENTRY_SIZE_BYTES,
+                                )
                             totalUncompressedSize += tasksJsonData?.size ?: 0
                         } else {
                             when {
@@ -640,11 +645,17 @@ class NoteImportParser {
                                     // Ignore other directories, but must consume bytes to move to
                                     // next entry
                                     totalUncompressedSize +=
-                                        consumeStreamSafely(zipInputStream, MAX_ENTRY_SIZE_BYTES)
+                                        consumeStreamSafely(
+                                            zipInputStream,
+                                            NoteValidator.MAX_ENTRY_SIZE_BYTES,
+                                        )
                                 }
                                 entryName.endsWith(".json", ignoreCase = true) -> {
                                     val data =
-                                        readEntryWithLimit(zipInputStream, MAX_ENTRY_SIZE_BYTES)
+                                        readEntryWithLimit(
+                                            zipInputStream,
+                                            NoteValidator.MAX_ENTRY_SIZE_BYTES,
+                                        )
                                     totalUncompressedSize += data.size
                                     jsonEntries[baseName] = data
                                 }
@@ -654,7 +665,10 @@ class NoteImportParser {
                                     // name
                                     if (!jsonEntries.containsKey(baseName)) {
                                         val data =
-                                            readEntryWithLimit(zipInputStream, MAX_ENTRY_SIZE_BYTES)
+                                            readEntryWithLimit(
+                                                zipInputStream,
+                                                NoteValidator.MAX_ENTRY_SIZE_BYTES,
+                                            )
                                         totalUncompressedSize += data.size
                                         htmlEntries[baseName] = data
                                     } else {
@@ -663,7 +677,7 @@ class NoteImportParser {
                                         totalUncompressedSize +=
                                             consumeStreamSafely(
                                                 zipInputStream,
-                                                MAX_ENTRY_SIZE_BYTES,
+                                                NoteValidator.MAX_ENTRY_SIZE_BYTES,
                                             )
                                     }
                                 }
@@ -671,7 +685,10 @@ class NoteImportParser {
                                     // Ignore other file types, but must consume bytes to move to
                                     // next entry
                                     totalUncompressedSize +=
-                                        consumeStreamSafely(zipInputStream, MAX_ENTRY_SIZE_BYTES)
+                                        consumeStreamSafely(
+                                            zipInputStream,
+                                            NoteValidator.MAX_ENTRY_SIZE_BYTES,
+                                        )
                                 }
                             }
                         }
@@ -772,7 +789,7 @@ class NoteImportParser {
                 totalConsumed += bytesRead
             }
         } catch (e: Exception) {
-            // Ignore errors while discarding
+            Log.w(TAG, "Error while consuming stream (ignoring)", e)
         }
 
         return totalConsumed
@@ -794,22 +811,7 @@ class NoteImportParser {
 
     /** Validate a note's data against security constraints. Returns true if the note is valid. */
     private fun isNoteValid(note: Note): Boolean {
-        // Use BackupManager's validation constants
-        if (note.title.length > BackupManager.MAX_TITLE_LENGTH) return false
-        if (note.content.length > BackupManager.MAX_CONTENT_LENGTH) return false
-
-        val now = System.currentTimeMillis()
-        val fiftyYearsAgo = now - 50L * 365 * 24 * 60 * 60 * 1000
-        val oneYearAhead = now + 365L * 24 * 60 * 60 * 1000
-
-        if (note.createdAt < fiftyYearsAgo || note.createdAt > oneYearAhead) return false
-        if (note.updatedAt < fiftyYearsAgo || note.updatedAt > oneYearAhead) return false
-
-        note.reminderTime?.let { reminder ->
-            if (reminder < fiftyYearsAgo || reminder > oneYearAhead) return false
-        }
-
-        return true
+        return NoteValidator.isNoteValid(note)
     }
 
     /** Smart parse - auto-detects format and parses accordingly. */

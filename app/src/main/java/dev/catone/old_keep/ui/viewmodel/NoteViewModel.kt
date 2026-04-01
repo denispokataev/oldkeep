@@ -2,6 +2,7 @@ package dev.catone.old_keep.ui.viewmodel
 
 import android.app.Application
 import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -10,7 +11,7 @@ import dev.catone.old_keep.data.DatabaseEncryptionManager
 import dev.catone.old_keep.data.Note
 import dev.catone.old_keep.data.NoteRepository
 import dev.catone.old_keep.data.NotificationSettings
-import dev.catone.old_keep.services.ReminderScheduler
+import dev.catone.old_keep.reminder.ReminderManager
 import java.io.IOException
 import java.util.UUID
 import javax.inject.Inject
@@ -28,11 +29,15 @@ class NoteViewModel
 constructor(
     application: Application,
     private val repository: NoteRepository,
-    private val reminderScheduler: ReminderScheduler,
+    private val reminderManager: ReminderManager,
     private val backupManager: BackupManager,
     private val databaseEncryptionManager: DatabaseEncryptionManager,
     private val notificationSettings: NotificationSettings,
 ) : AndroidViewModel(application) {
+
+    companion object {
+        private const val TAG = "NoteViewModel"
+    }
 
     // Current note being edited
     private val _currentNote = MutableStateFlow<Note?>(null)
@@ -57,7 +62,7 @@ constructor(
 
     init {
         // Check permission on init
-        _hasAlarmPermission.value = reminderScheduler.hasPermission()
+        _hasAlarmPermission.value = reminderManager.hasAlarmPermission()
         // Observe encryption status
         viewModelScope.launch {
             databaseEncryptionManager.isEncrypted.collect { encrypted ->
@@ -92,7 +97,6 @@ constructor(
         title: String,
         content: String,
         reminderTime: Long? = null,
-        // reminderRecurring is deprecated, using reminderRecurrenceUnit instead
         reminderRecurrenceInterval: Int? = 1,
         reminderRecurrenceUnit: String? = "day",
     ): Boolean {
@@ -114,26 +118,10 @@ constructor(
 
             repository.insertNote(note)
 
-            // Cancel existing reminder if updating an existing note
-            if (current != null) {
-                reminderScheduler.cancel(note.id)
-            }
-
-            // Schedule new reminder if provided
-            if (reminderTime != null) {
-                val nextValidTime =
-                    reminderScheduler.getNextValidReminderTime(
-                        reminderTime,
-                        reminderRecurrenceUnit,
-                        reminderRecurrenceInterval,
-                    )
-                if (nextValidTime != null) {
-                    val scheduled = reminderScheduler.schedule(note.id, nextValidTime)
-                    if (!scheduled) {
-                        _hasAlarmPermission.value = false
-                    }
-                }
-                // If nextValidTime is null (past non-recurring), we skip scheduling
+            // Update reminders: cancel old if exists, schedule new if present
+            val scheduled = reminderManager.updateReminders(current, note)
+            if (!scheduled) {
+                _hasAlarmPermission.value = false
             }
         }
         return saved
@@ -143,13 +131,14 @@ constructor(
     suspend fun deleteNote(noteId: String): Boolean {
         return try {
             val note = _currentNote.value ?: return false
-            reminderScheduler.cancel(noteId)
+            reminderManager.cancelReminderIfExists(note)
             repository.deleteNote(note)
             // Set last deleted for undo snackbar
             _lastDeletedNote.value = note
             _currentNote.value = null
             true
         } catch (e: Exception) {
+            Log.e(TAG, "Failed to delete note: $noteId", e)
             false
         }
     }
@@ -162,7 +151,8 @@ constructor(
                 repository.insertNote(note)
                 _lastDeletedNote.value = null
             } catch (e: Exception) {
-                // Silently ignore - undo is best-effort
+                // Undo is best-effort but we should still log failures
+                Log.w(TAG, "Failed to undo delete for note: ${note.id}", e)
             }
         }
     }
@@ -174,7 +164,7 @@ constructor(
 
     /** Check alarm permission status. */
     fun checkAlarmPermission() {
-        _hasAlarmPermission.value = reminderScheduler.hasPermission()
+        _hasAlarmPermission.value = reminderManager.hasAlarmPermission()
         // Observe encryption status
         viewModelScope.launch {
             databaseEncryptionManager.isEncrypted.collect { encrypted ->
@@ -197,42 +187,16 @@ constructor(
                 if (existing != null) {
                     if (note.updatedAt > existing.updatedAt) {
                         // Incoming note is newer - update it
-                        // Cancel existing reminder if any
-                        if (existing.reminderTime != null) {
-                            reminderScheduler.cancel(existing.id)
-                        }
-                        // Update note but preserve position
+                        reminderManager.cancelReminderIfExists(existing)
                         val noteToUpdate = note.copy(position = existing.position)
                         repository.updateNote(noteToUpdate)
-                        // Schedule reminder for the updated note
-                        note.reminderTime?.let { reminderTime ->
-                            val nextValidTime =
-                                reminderScheduler.getNextValidReminderTime(
-                                    reminderTime,
-                                    note.reminderRecurrenceUnit,
-                                    note.reminderRecurrenceInterval,
-                                )
-                            if (nextValidTime != null) {
-                                reminderScheduler.schedule(note.id, nextValidTime)
-                            }
-                        }
+                        reminderManager.scheduleReminderIfNeeded(note)
                     }
                     // else: existing note is newer or same time - skip
                 } else {
                     // New note - insert it
                     repository.insertNote(note)
-                    // Schedule reminder if present
-                    note.reminderTime?.let { reminderTime ->
-                        val nextValidTime =
-                            reminderScheduler.getNextValidReminderTime(
-                                reminderTime,
-                                note.reminderRecurrenceUnit,
-                                note.reminderRecurrenceInterval,
-                            )
-                        if (nextValidTime != null) {
-                            reminderScheduler.schedule(note.id, nextValidTime)
-                        }
-                    }
+                    reminderManager.scheduleReminderIfNeeded(note)
                 }
             }
             processed++
@@ -274,38 +238,13 @@ constructor(
                         existing == null -> {
                             repository.insertNote(backupNote)
                             inserted++
-                            // Schedule reminder if note has one, but only if it's in the future
-                            // or recurring (which will be advanced to next occurrence)
-                            backupNote.reminderTime?.let { reminderTime ->
-                                val nextValidTime =
-                                    reminderScheduler.getNextValidReminderTime(
-                                        reminderTime,
-                                        backupNote.reminderRecurrenceUnit,
-                                        backupNote.reminderRecurrenceInterval,
-                                    )
-                                if (nextValidTime != null) {
-                                    reminderScheduler.schedule(backupNote.id, nextValidTime)
-                                }
-                            }
+                            reminderManager.scheduleReminderIfNeeded(backupNote)
                         }
                         backupNote.updatedAt > existing.updatedAt -> {
+                            reminderManager.cancelReminderIfExists(existing)
                             repository.updateNote(backupNote)
                             updated++
-                            // Cancel old reminder if existed, then schedule new one if present
-                            if (existing.reminderTime != null) {
-                                reminderScheduler.cancel(existing.id)
-                            }
-                            backupNote.reminderTime?.let { reminderTime ->
-                                val nextValidTime =
-                                    reminderScheduler.getNextValidReminderTime(
-                                        reminderTime,
-                                        backupNote.reminderRecurrenceUnit,
-                                        backupNote.reminderRecurrenceInterval,
-                                    )
-                                if (nextValidTime != null) {
-                                    reminderScheduler.schedule(backupNote.id, nextValidTime)
-                                }
-                            }
+                            reminderManager.scheduleReminderIfNeeded(backupNote)
                         }
                         else -> {
                             skipped++

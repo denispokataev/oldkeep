@@ -180,27 +180,6 @@ class ReminderScheduler @Inject constructor(@ApplicationContext private val cont
         }
     }
 
-    /** Calculate the next occurrence based on recurring type (legacy, from fixed date). */
-    private fun calculateNextRecurring(currentMillis: Long, recurring: String): Long {
-        val calendar = Calendar.getInstance().apply { timeInMillis = currentMillis }
-
-        return when (recurring.lowercase()) {
-            "daily" -> {
-                calendar.add(Calendar.DAY_OF_MONTH, 1)
-                calendar.timeInMillis
-            }
-            "weekly" -> {
-                calendar.add(Calendar.DAY_OF_MONTH, 7)
-                calendar.timeInMillis
-            }
-            "monthly" -> {
-                calendar.add(Calendar.MONTH, 1)
-                calendar.timeInMillis
-            }
-            else -> currentMillis
-        }
-    }
-
     /** Check if a recurring type is valid. */
     fun isValidRecurring(type: String?): Boolean {
         return when (type?.lowercase()) {

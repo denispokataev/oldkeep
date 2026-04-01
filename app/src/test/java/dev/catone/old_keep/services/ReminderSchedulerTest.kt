@@ -143,7 +143,6 @@ class ReminderSchedulerTest {
         // Given a reminder time 1 hour in the past, recurring daily
         val now = System.currentTimeMillis()
         val pastTime = now - TimeUnit.HOURS.toMillis(1)
-        val hour = 3600000L
 
         // When - daily recurrence (interval=1, unit=day)
         val result = scheduler.getNextValidReminderTime(pastTime, "day", 1)
@@ -153,7 +152,6 @@ class ReminderSchedulerTest {
         assertTrue("Result ($result) should be after now ($now)", result!! > now)
 
         // The result should be approximately the next day at the same hour/minute
-        val expectedDay = now + TimeUnit.DAYS.toMillis(1)
         val originalCalendar = Calendar.getInstance().apply { timeInMillis = pastTime }
         val originalHour = originalCalendar.get(Calendar.HOUR_OF_DAY)
         val resultCalendar = Calendar.getInstance().apply { timeInMillis = result }

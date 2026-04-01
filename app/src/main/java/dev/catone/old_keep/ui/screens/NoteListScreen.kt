@@ -1,9 +1,11 @@
 package dev.catone.old_keep.ui.screens
 
+import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -32,12 +34,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.catone.old_keep.data.Note
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import dev.catone.old_keep.utils.TimestampFormatter
 import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.ReorderableLazyGridState
 import sh.calvin.reorderable.rememberReorderableLazyGridState
+
+private const val TAG = "NoteListScreen"
+
+private val PaddingSmall = 4.dp
+private val PaddingMedium = 8.dp
+private val PaddingLarge = 16.dp
+private val PaddingXLarge = 24.dp
+private val PaddingXXLarge = 32.dp
 
 /** UI model for displaying note data in the list. */
 data class NoteUiModel(
@@ -50,13 +59,175 @@ data class NoteUiModel(
     val reminderRecurrenceUnit: String? = null,
 )
 
-private fun formatTimestamp(timestamp: Long): String {
-    val date = Date(timestamp)
-    val format = SimpleDateFormat("MMM dd, HH:mm", Locale.getDefault())
-    return format.format(date)
+/** State holder for NoteListScreen to manage mutable state. */
+private class NoteListScreenState(
+    initialNotes: List<Note>,
+    private val onNotesReordered: (List<Note>) -> Unit,
+) {
+    val notesState = mutableStateListOf<Note>().apply { addAll(initialNotes) }
+    var showEncryptionDialog by mutableStateOf(false)
+    var isEncrypting by mutableStateOf(false)
+
+    fun updateNotes(notes: List<Note>) {
+        notesState.clear()
+        notesState.addAll(notes)
+    }
+
+    fun onNoteReordered(from: Int, to: Int) {
+        val item = notesState.removeAt(from)
+        notesState.add(to, item)
+        onNotesReordered(notesState.toList())
+    }
 }
 
-/** Note List Screen - Main screen showing all notes in a sticky grid. */
+@Composable
+private fun SearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    isSearching: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(isSearching) {
+        if (isSearching) {
+            focusRequester.requestFocus()
+        }
+    }
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        placeholder = { Text("Search notes...") },
+        modifier = modifier.fillMaxWidth().padding(PaddingLarge).focusRequester(focusRequester),
+        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onQueryChange("") }) {
+                    Icon(Icons.Filled.Close, contentDescription = "Clear search")
+                }
+            }
+        },
+        singleLine = true,
+    )
+}
+
+@Composable
+private fun EncryptionDialogs(
+    showDialog: Boolean,
+    isEncrypted: Boolean,
+    isEncrypting: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    if (showDialog) {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(if (isEncrypted) "Decrypt notes?" else "Encrypt notes?") },
+            text = {
+                if (isEncrypted) {
+                    Text(
+                        "Decrypting will remove encryption and notes will be stored unencrypted on this device."
+                    )
+                } else {
+                    Text(
+                        "Encrypted notes will not be backed up to cloud and will not be restored on new device."
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDismiss()
+                        onConfirm()
+                    }
+                ) {
+                    Text("Confirm")
+                }
+            },
+            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        )
+    }
+
+    if (isEncrypting) {
+        Dialog(
+            onDismissRequest = {},
+            properties = DialogProperties(dismissOnClickOutside = false, dismissOnBackPress = false),
+        ) {
+            Box(
+                modifier =
+                    Modifier.size(100.dp)
+                        .background(
+                            MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(8.dp),
+                        ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(modifier = Modifier.size(48.dp))
+                    Spacer(modifier = Modifier.height(PaddingLarge))
+                    Text(
+                        text = if (isEncrypted) "Encrypting..." else "Decrypting...",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotesGrid(
+    notes: List<Note>,
+    isSearching: Boolean,
+    onNoteClick: (String) -> Unit,
+    lazyGridState: LazyGridState,
+    reorderableState: ReorderableLazyGridState,
+    modifier: Modifier = Modifier,
+) {
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 200.dp),
+        state = lazyGridState,
+        contentPadding = PaddingValues(PaddingMedium),
+        modifier = modifier,
+    ) {
+        items(notes, key = { it.id }) { note ->
+            val noteUiModel =
+                NoteUiModel(
+                    id = note.id,
+                    title = note.title,
+                    content = note.content,
+                    hasReminder = note.reminderTime != null,
+                    formattedReminderTime =
+                        note.reminderTime?.let { TimestampFormatter.format(it) } ?: "",
+                    reminderRecurrenceInterval = note.reminderRecurrenceInterval,
+                    reminderRecurrenceUnit = note.reminderRecurrenceUnit,
+                )
+            ReorderableItem(state = reorderableState, key = note.id) {
+                val interactionSource = remember { MutableInteractionSource() }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(PaddingSmall),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    NoteCard(
+                        note = noteUiModel,
+                        onClick = { onNoteClick(note.id) },
+                        modifier =
+                            if (isSearching) Modifier.weight(1f)
+                            else
+                                Modifier.weight(1f)
+                                    .longPressDraggableHandle(
+                                        onDragStarted = {},
+                                        onDragStopped = {},
+                                    )
+                                    .clearAndSetSemantics {},
+                        interactionSource = interactionSource,
+                    )
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NoteListScreen(
@@ -76,7 +247,6 @@ fun NoteListScreen(
     onBackupToLocalFile: () -> Unit = {},
     onRestoreFromLocalFile: () -> Unit = {},
     isEncrypted: Boolean = false,
-    onEncryptionActionRequest: () -> Unit = {},
     onToggleEncryption: suspend () -> Unit = {},
     areNotificationsPublic: Boolean = false,
     onNotificationPrivacyChange: (Boolean) -> Unit = {},
@@ -84,23 +254,15 @@ fun NoteListScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
-    val focusRequester = remember { FocusRequester() }
-    // Encryption UI state
-    var showEncryptionDialog by remember { mutableStateOf(false) }
-    var isEncrypting by remember { mutableStateOf(false) }
 
-    // Reorderable state
-    val notesState = remember { mutableStateListOf<Note>() }
-    LaunchedEffect(notes) {
-        notesState.clear()
-        notesState.addAll(notes)
-    }
+    // State holder
+    val state = remember(/* no key */ ) { NoteListScreenState(notes, onNotesReordered) }
+    LaunchedEffect(notes) { state.updateNotes(notes) }
+
     val lazyGridState = rememberLazyGridState()
     val reorderableState =
         rememberReorderableLazyGridState(lazyGridState) { from, to ->
-            val item = notesState.removeAt(from.index)
-            notesState.add(to.index, item)
-            onNotesReordered(notesState.toList())
+            state.onNoteReordered(from.index, to.index)
         }
 
     LaunchedEffect(lastDeletedNote) {
@@ -136,7 +298,7 @@ fun NoteListScreen(
                         scope.launch { drawerState.close() }
                     },
                     isEncrypted = isEncrypted,
-                    onToggleEncryption = { showEncryptionDialog = true },
+                    onToggleEncryption = { state.showEncryptionDialog = true },
                     areNotificationsPublic = areNotificationsPublic,
                     onNotificationPrivacyChange = { isPublic ->
                         onNotificationPrivacyChange(isPublic)
@@ -172,31 +334,11 @@ fun NoteListScreen(
             ) { padding ->
                 Column(modifier = Modifier.padding(padding)) {
                     if (isSearching) {
-                        LaunchedEffect(isSearching) {
-                            if (isSearching) {
-                                focusRequester.requestFocus()
-                            }
-                        }
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = onSearchQueryChange,
-                            placeholder = { Text("Search notes...") },
-                            modifier =
-                                Modifier.fillMaxWidth()
-                                    .padding(16.dp)
-                                    .focusRequester(focusRequester),
-                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                            trailingIcon = {
-                                if (searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { onSearchQueryChange("") }) {
-                                        Icon(
-                                            Icons.Filled.Close,
-                                            contentDescription = "Clear search",
-                                        )
-                                    }
-                                }
-                            },
-                            singleLine = true,
+                        SearchBar(
+                            query = searchQuery,
+                            onQueryChange = onSearchQueryChange,
+                            isSearching = isSearching,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
 
@@ -208,49 +350,14 @@ fun NoteListScreen(
                     } else if (isEmptyNotes) {
                         EmptyState(onAddNote)
                     } else {
-                        LazyVerticalGrid(
-                            columns = GridCells.Adaptive(minSize = 200.dp),
-                            state = lazyGridState,
-                            contentPadding = PaddingValues(8.dp),
-                        ) {
-                            items(notesState, key = { it.id }) { note ->
-                                val noteUiModel =
-                                    NoteUiModel(
-                                        id = note.id,
-                                        title = note.title,
-                                        content = note.content,
-                                        hasReminder = note.reminderTime != null,
-                                        formattedReminderTime =
-                                            note.reminderTime?.let { formatTimestamp(it) } ?: "",
-                                        reminderRecurrenceInterval =
-                                            note.reminderRecurrenceInterval,
-                                        reminderRecurrenceUnit = note.reminderRecurrenceUnit,
-                                    )
-                                ReorderableItem(state = reorderableState, key = note.id) {
-                                    val interactionSource = remember { MutableInteractionSource() }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        NoteCard(
-                                            note = noteUiModel,
-                                            onClick = { onNoteClick(note.id) },
-                                            modifier =
-                                                if (isSearching) Modifier.weight(1f)
-                                                else
-                                                    Modifier.weight(1f)
-                                                        .longPressDraggableHandle(
-                                                            onDragStarted = {},
-                                                            onDragStopped = {},
-                                                        )
-                                                        .clearAndSetSemantics {},
-                                            interactionSource = interactionSource,
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        NotesGrid(
+                            notes = state.notesState,
+                            isSearching = isSearching,
+                            onNoteClick = onNoteClick,
+                            lazyGridState = lazyGridState,
+                            reorderableState = reorderableState,
+                            modifier = Modifier.fillMaxSize(),
+                        )
                     }
 
                     if (isSearching && searchResultCount != null) {
@@ -258,85 +365,41 @@ fun NoteListScreen(
                             text = "Found $searchResultCount note(s)",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                            modifier =
+                                Modifier.padding(horizontal = PaddingLarge, vertical = PaddingSmall),
                         )
                     }
                 }
             }
         },
     )
-    // Encryption confirmation dialog
-    if (showEncryptionDialog) {
-        AlertDialog(
-            onDismissRequest = { showEncryptionDialog = false },
-            title = { Text(if (isEncrypted) "Decrypt notes?" else "Encrypt notes?") },
-            text = {
-                if (isEncrypted) {
-                    Text(
-                        "Decrypting will remove encryption and notes will be stored unencrypted on this device."
-                    )
-                } else {
-                    Text(
-                        "Encrypted notes will not be backed up to cloud and will not be restored on new device."
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showEncryptionDialog = false
-                        isEncrypting = true
-                        scope.launch {
-                            try {
-                                onToggleEncryption()
-                                snackbarHostState.showSnackbar(
-                                    message =
-                                        "Encryption ${if (isEncrypted) "removed" else "enabled"} successfully. Please restart the app for changes to take effect."
-                                )
-                            } catch (e: Exception) {
-                                snackbarHostState.showSnackbar(
-                                    "Failed: ${e.message ?: "Unknown error"}"
-                                )
-                            } finally {
-                                isEncrypting = false
-                            }
-                        }
-                    }
-                ) {
-                    Text("Confirm")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showEncryptionDialog = false }) { Text("Cancel") }
-            },
-        )
-    }
 
-    if (isEncrypting) {
-        Dialog(
-            onDismissRequest = {},
-            properties = DialogProperties(dismissOnClickOutside = false, dismissOnBackPress = false),
-        ) {
-            Box(
-                modifier =
-                    Modifier.size(100.dp)
-                        .background(
-                            MaterialTheme.colorScheme.surface,
-                            shape = RoundedCornerShape(8.dp),
-                        ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(modifier = Modifier.size(48.dp))
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                        text = if (isEncrypted) "Encrypting..." else "Decrypting...",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
+    // Encryption handling
+    val onEncryptionConfirm: () -> Unit = {
+        scope.launch {
+            state.isEncrypting = true
+            try {
+                onToggleEncryption()
+                snackbarHostState.showSnackbar(
+                    message =
+                        "Encryption ${if (isEncrypted) "removed" else "enabled"} successfully. Please restart the app for changes to take effect."
+                )
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to toggle encryption", e)
+                snackbarHostState.showSnackbar("Failed: ${e.message ?: "Unknown error"}")
+            } finally {
+                state.isEncrypting = false
             }
         }
     }
+
+    EncryptionDialogs(
+        showDialog = state.showEncryptionDialog,
+        isEncrypted = isEncrypted,
+        isEncrypting = state.isEncrypting,
+        onDismiss = { state.showEncryptionDialog = false },
+        onConfirm = onEncryptionConfirm,
+    )
 }
 
 @Composable
@@ -349,11 +412,11 @@ private fun DrawerContent(
     areNotificationsPublic: Boolean,
     onNotificationPrivacyChange: (Boolean) -> Unit,
 ) {
-    Column(modifier = Modifier.padding(16.dp)) {
+    Column(modifier = Modifier.padding(PaddingLarge)) {
         Text(
             text = "Settings",
             style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.padding(vertical = 16.dp),
+            modifier = Modifier.padding(vertical = PaddingLarge),
         )
 
         NavigationDrawerItem(
@@ -415,14 +478,14 @@ private fun DrawerContent(
 @Composable
 private fun EmptySearchState(searchQuery: String, onClearSearch: (String) -> Unit) {
     Column(
-        modifier = Modifier.fillMaxSize().padding(32.dp),
+        modifier = Modifier.fillMaxSize().padding(PaddingXXLarge),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         Text(
             text = "🔍",
             style = MaterialTheme.typography.displayLarge,
-            modifier = Modifier.padding(bottom = 16.dp),
+            modifier = Modifier.padding(bottom = PaddingLarge),
         )
         Text(
             text = "No notes matching \"$searchQuery\"",
@@ -433,7 +496,7 @@ private fun EmptySearchState(searchQuery: String, onClearSearch: (String) -> Uni
             text = "Try a different search term",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 24.dp),
+            modifier = Modifier.padding(bottom = PaddingXLarge),
         )
         OutlinedButton(onClick = { onClearSearch("") }) { Text("Clear search") }
     }
@@ -442,14 +505,14 @@ private fun EmptySearchState(searchQuery: String, onClearSearch: (String) -> Uni
 @Composable
 private fun EmptyState(onAddNote: () -> Unit) {
     Column(
-        modifier = Modifier.fillMaxSize().padding(32.dp),
+        modifier = Modifier.fillMaxSize().padding(PaddingXXLarge),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         Text(
             text = "📝",
             style = MaterialTheme.typography.displayLarge,
-            modifier = Modifier.padding(bottom = 16.dp),
+            modifier = Modifier.padding(bottom = PaddingLarge),
         )
         Text(
             text = "No notes yet",
@@ -460,7 +523,7 @@ private fun EmptyState(onAddNote: () -> Unit) {
             text = "Tap + to create your first note",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 24.dp),
+            modifier = Modifier.padding(bottom = PaddingXLarge),
         )
         Button(onClick = onAddNote) { Text("Create note") }
     }
@@ -475,11 +538,11 @@ private fun NoteCard(
     interactionSource: MutableInteractionSource? = null,
 ) {
     Card(
-        modifier = modifier.fillMaxWidth().padding(8.dp),
+        modifier = modifier.fillMaxWidth().padding(PaddingMedium),
         onClick = onClick,
         interactionSource = interactionSource,
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(PaddingLarge)) {
             if (note.title.isNotEmpty()) {
                 Text(
                     text = note.title,
@@ -487,7 +550,7 @@ private fun NoteCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(PaddingMedium))
             }
             Text(
                 text = note.content.take(100),
@@ -497,7 +560,7 @@ private fun NoteCard(
             )
             if (note.hasReminder) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = PaddingMedium),
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -512,7 +575,7 @@ private fun NoteCard(
                         note.reminderRecurrenceUnit != null &&
                             note.reminderRecurrenceInterval != null
                     ) {
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(PaddingMedium))
                         val unitText =
                             when (note.reminderRecurrenceUnit) {
                                 "day" ->

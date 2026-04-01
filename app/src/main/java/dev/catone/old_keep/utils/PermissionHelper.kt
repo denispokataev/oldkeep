@@ -8,11 +8,14 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 
 /** Helper for requesting notification and alarm permissions. */
 object PermissionHelper {
+
+    private const val TAG = "PermissionHelper"
 
     const val NOTIFICATION_PERMISSION_REQUEST = 1001
     const val ALARM_PERMISSION_REQUEST = 1002
@@ -41,6 +44,11 @@ object PermissionHelper {
                     val method = alarmManager.javaClass.getMethod("canScheduleExactAlarms")
                     return method.invoke(alarmManager) as? Boolean ?: true
                 } catch (e: Exception) {
+                    Log.w(
+                        TAG,
+                        "Failed to check canScheduleExactAlarms via reflection, assuming true",
+                        e,
+                    )
                     return true
                 }
             }

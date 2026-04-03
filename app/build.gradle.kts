@@ -11,13 +11,13 @@ plugins {
 
 android {
     namespace = "dev.catone.old_keep"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "dev.catone.old_keep"
-        minSdk = 33 // Android 13+ only
-        targetSdk = 34
-        versionCode = 1
+        minSdk = 35 // Android 15+ only
+        targetSdk = 35
+        versionCode = 3
         versionName = "0.1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

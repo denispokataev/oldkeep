@@ -458,7 +458,7 @@ fun ReminderSection(
                                     .replaceFirstChar { it.uppercase() },
                             onValueChange = {},
                             readOnly = true,
-                            modifier = Modifier.menuAnchor().width(100.dp),
+                            modifier = Modifier.menuAnchor().width(120.dp),
                             trailingIcon = {
                                 ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
                             },

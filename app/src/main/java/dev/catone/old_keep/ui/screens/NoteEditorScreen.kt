@@ -504,16 +504,6 @@ fun ReminderSection(
                 ) {
                     Text("Remove")
                 }
-                Button(
-                    onClick = {
-                        state.showDatePicker.value = false
-                        state.showTimePicker.value = false
-                    },
-                    modifier = Modifier.weight(1f),
-                    enabled = state.hasReminder || state.isRecurring,
-                ) {
-                    Text("Set")
-                }
             }
         }
     }

@@ -16,9 +16,9 @@ One can import their notes and reminders from Google Keep using Google Takeout:
 
 1. Go to Google Takeout and make an archive with Keep and Tasks content
 2. Store it to drive or any location available on your phone
-3. Use Import from Keep in side drawer and poitn it to dowloaded Takeout archive
+3. Use Import from Keep in side drawer and point it to the downloaded Takeout archive
 
-### Back and restore
+### Backup and restore
 
 Application has backup and restore options in side drawer. Keep in mind that it stores it unencrypted, so store in secure location.
 

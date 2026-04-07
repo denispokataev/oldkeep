@@ -150,7 +150,8 @@
 -keep class * extends android.preference.Preference
 
 # ============================================================================
-# SQLCipher / net.sqlcipher (for encrypted database)
+# SQLCipher / net.zetetic.database (for encrypted database)
 # ============================================================================
--keep class net.sqlcipher.** { *; }
--keepclassmembers class net.sqlcipher.** { *; }
+-keep class net.zetetic.database.** { *; }
+-keepclassmembers class net.zetetic.database.** { *; }
+

@@ -13,12 +13,14 @@ android {
     namespace = "dev.catone.old_keep"
     compileSdk = 35
 
+    ndkVersion = "28.0.13004108"
+
     defaultConfig {
         applicationId = "dev.catone.old_keep"
         minSdk = 35 // Android 15+ only
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.1.0.0"
+        versionCode = 6
+        versionName = "0.9.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -92,7 +94,7 @@ dependencies {
     ksp("androidx.room:room-compiler:2.6.1")
 
     // SQLCipher for encrypted database
-    implementation("net.zetetic:android-database-sqlcipher:4.5.4")
+    implementation("net.zetetic:sqlcipher-android:4.14.0@aar")
 
     // DataStore for settings
     implementation("androidx.datastore:datastore-preferences:1.0.0")

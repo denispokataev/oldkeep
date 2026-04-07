@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
-import net.sqlcipher.database.SupportFactory
+import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
 /**
  * App Room Database. Single source of truth for local note data. Includes FTS4 for full-text
@@ -33,6 +33,7 @@ abstract class AppDatabase : RoomDatabase() {
 
         /** Build a new database instance with the given passphrase. Does not cache in INSTANCE. */
         fun build(context: Context, passphrase: ByteArray?): AppDatabase {
+            System.loadLibrary("sqlcipher");
             val builder =
                 Room.databaseBuilder(
                     context.applicationContext,
@@ -40,7 +41,7 @@ abstract class AppDatabase : RoomDatabase() {
                     "oldkeep_database",
                 )
             if (passphrase != null) {
-                builder.openHelperFactory(SupportFactory(passphrase))
+                builder.openHelperFactory(SupportOpenHelperFactory(passphrase))
             }
             builder.addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             return builder.build()

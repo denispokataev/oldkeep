@@ -1,66 +1,31 @@
 # Old Keep
 
-A "pre-update Keep" experience: notes with reliable time-based reminders, cloud backup, and zero fluff.
+A "pre-update Keep" experience: notes with exact time-based reminders, recurring use latest content, no bells and whistles.
 
-## Philosophy
+## Description
 
-- **It just works.** No AI, no recommendations, no tutorials.
-- **Reliability over features.** Reminders must work.
-- **Experienced users only.** No tutorial, ever.
+Just anotes taking app that supports exact reminders.
 
-## Features (P1)
+Recurring reminders use latest note content.
 
-- [x] Create/edit/delete notes (all fields optional)
-- [x] Time-based reminders (one-time and recurring)
-- [x] Google Keep import (JSON + HTML Takeout)
-- [x] Light/dark theme + dynamic color toggle
-- [x] Drive backup/restore (on app open)
-- [x] Full-text search
-- [x] Auto-save (5s debounce)
-- [x] Pull-to-refresh sync
-- [x] Empty state illustration
-- [x] Delete with undo toast (3s)
+## Features
 
-## Deferred (P2/P3)
+### Import from Google Keep
 
-- [ ] Markdown-style lists (P2)
-- [ ] Background periodic sync (P2)
-- [ ] Share intent support (P2)
-- [ ] Home screen widget (P2)
-- [ ] Location-based reminders (P3)
+One can import their notes and reminders from Google Keep using Google Takeout:
 
-## Tech Stack
+1. Go to Google Takeout and make an archive with Keep and Tasks content
+2. Store it to drive or any location available on your phone
+3. Use Import from Keep in side drawer and poitn it to dowloaded Takeout archive
 
-- **Language:** Kotlin
-- **Min SDK:** Android 13 (API 33+)
-- **UI:** Jetpack Compose + Material 3
-- **Database:** Room (SQLite)
-- **DI:** Hilt
-- **Reminders:** AlarmManager
-- **Cloud:** Google Drive API
+### Back and restore
 
-## Building
+Application has backup and restore options in side drawer. Keep in mind that it stores it unencrypted, so store in secure location.
 
-```bash
-./gradlew assembleDebug
-```
+### Encryption
 
-## Testing
+Application stores notes in local Room DB. Optionally you can enable encryption on the DB. It will prevent Google automatic backup to cloud to be useful - DB will not decrypt on a new device. So, use with caution or combine with backups.
 
-```bash
-./gradlew test
-```
+### Other
 
-## Project Structure
-
-```
-app/src/main/java/com/oldkeep/
-├── data/           # Room DAO, Note entity, Database
-├── ui/             # Activities, Fragments, Compose UI
-├── services/       # ReminderScheduler, DriveSync
-└── receivers/      # Alarm broadcasts, Notifications
-```
-
-## License
-
-TBD
+Basic functionality like full-text search, long tap on note to reorder, etc.
